@@ -133,6 +133,13 @@ with the accepted ones listed. When the fields are complete they are sent in the
 same request that closes the issue and checked on the read-back, like status and
 % Done.
 
+A row may also set `assignee`: `{"issue": "EX-01.2", "note": "...", "assignee":
+"Maria Silva"}`. See [Assignee](#assignee-redmine-and-jira) below. It is sent
+in the request that carries the comment, and checked on the read-back. If
+Redmine refuses it after the status already changed (for example because the
+member's role cannot be assigned issues), the error says what was applied and
+what was not, and asks you to remove `assignee` from that row and re-run.
+
 ## Commands: redmine-backlog (create, relate, repair)
 
 A plan file describes what should exist — features, stories, tasks and the
@@ -188,6 +195,10 @@ redmine-backlog update-descriptions <file> --only=ID,ID --write   # apply
 `update-descriptions --write` refuses to run without `--only` — unlike
 `apply`, it has no other safety net once it writes, so there is no default of
 "every node in the file."
+
+A node may set `assignee` (a member's name, or `"me"`); it is applied when the
+issue is **created**, and ignored for a node whose issue already exists. See
+[Assignee](#assignee-redmine-and-jira) below.
 
 ## Jira
 
@@ -273,6 +284,9 @@ An update file:
 - `story_points` (optional): a number of 0 or more. Jira has no `% Done`;
   story points take its place, and they change only when given - an issue's
   points are never inferred or touched otherwise.
+- `assignee` (optional): a person's name, their email if Jira shows it, or
+  `"me"`. See [Assignee](#assignee-redmine-and-jira) below. It is sent in the
+  same request as the story points, before the comment.
 - `transition_fields` (optional): values for fields the chosen transition asks
   for, keyed by the field's name as Jira shows it. A missing required field is
   an error naming it (and the accepted options, where the field has a fixed
@@ -319,8 +333,9 @@ The plan file has the same shape as Redmine's, with Jira's vocabulary:
 
 - A node's `id` is never sent to Jira; it is matched against existing issues by
   requiring the summary (`subject`) to start with it, so a plan re-applied later
-  skips what it already created. `priority` and `story_points` are optional -
-  left out, the project's default priority applies and no points are set.
+  skips what it already created. `priority`, `story_points` and `assignee` are
+  optional - left out, the project's default priority applies, no points are
+  set and nobody is assigned.
 - `type` is an issue type that exists in the project, and **type names differ
   per project and language** (one project has `Epic`, `Task` and `Subtask`,
   another `Story` and `Sub-task`). Run `jira-backlog plan <file>` with any name:
@@ -387,11 +402,43 @@ supervised: start read-only and check the result in the Jira UI.
 | `no field named ... on this site` / `several story points fields` | Set `story_points_field` in `.jira.json` to the field's `customfield_` id. |
 | `the issue may have been created` | A create ended in a network or server error: check Jira for the issue before re-running, and dry-run again first. |
 
+## Assignee (Redmine and Jira)
+
+`assignee` is an optional key on an update-file row (an existing issue) and on a
+plan-file node (applied only when the issue is created). It works the same way
+in both trackers:
+
+- **Only when you ask.** The skills set it only when you name the person (or say
+  "me"); they never guess it, and never take it from git authors or commit
+  history. A row or node without `assignee` leaves the assignment alone.
+- **The value** is the person's name exactly as the tracker shows it (case does
+  not matter), or `"me"` for your own account. Jira also accepts an email, but
+  only when Jira shows it (it is often hidden).
+- **Who can be chosen.** In Redmine, the members of the project (the tool does
+  not use the admin-only user list). In Jira, the users who can be assigned
+  issues in that project. Groups, apps and inactive accounts are not offered.
+- **Never picks for you.** A name with no match, or with more than one, is an
+  error that lists the candidates, and nothing is written. Fix the name and run
+  again.
+- **Dry run and read-back.** The dry run shows `assignee <current> -> <new>`
+  (nothing when the issue already has that person). After the write the tool
+  reads the issue back; if the tracker silently ignored the assignee, that is
+  reported as a failure.
+- **Creating issues.** In Jira, the project's create screen must offer the
+  assignee field; if it does not, a node that sets `assignee` is a plan error
+  naming the node.
+
+No dates are ever sent: neither start dates, due dates nor creation dates, in
+either tracker. (Redmine may fill the start date itself, depending on the
+instance's settings; Jira sets the creation date itself.)
+
 ## What it will not do
 
-Change assignees, custom fields or time entries (apart from the Jira story
-points and transition fields described above). None of the skills ever edits a
-description as a side effect of something else — the session-close CLIs only
+Change anything you did not ask for. Assignees change only when a row or node
+names one; start, due and creation dates are never sent; time entries are not
+touched; custom fields only where described above (the Redmine `custom_fields`
+when closing, the Jira story points and transition fields). None of the skills
+ever edits a description as a side effect of something else — the session-close CLIs only
 ever post a comment, and the backlog CLIs only touch a description when asked
 for by name with `--only`.
 

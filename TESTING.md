@@ -149,5 +149,10 @@ linha). Preenche `url`, `project` e `text_format`, e **apaga o bloco
 `required_fields_on_close`** (e a vírgula na linha de cima) se o teu Redmine não
 exige campos ao fechar uma issue.
 
+**Atribuir a alguém.** Se pedires ao Claude para atribuir uma issue a uma pessoa
+(o nome tal como aparece no Jira, ou «eu»), ele usa o campo `assignee`. Nunca
+atribui sem lho pedires. Se o nome não existir ou houver duas pessoas com o mesmo
+nome, mostra-te os candidatos e não escreve nada.
+
 **Documentação completa:** `README.md` (cada opção do `.jira.json`, formatos
 dos ficheiros, limitações).

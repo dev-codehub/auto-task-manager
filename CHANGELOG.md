@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+- Optional `assignee` in both trackers, on an update-file row (existing issue)
+  and on a plan-file node (set when the issue is created). A name as the tracker
+  shows it (or an email in Jira, when shown), or `"me"`; resolved among the
+  project's members (Redmine) or the users assignable in the project (Jira),
+  never guessed, and an unknown or ambiguous name is a plan error that lists the
+  candidates. Shown in the dry run and verified on read-back. No dates are sent.
+
 ### Fixed
 - A wrong email or token is now reported as such; before, `jira-sync` and
   `jira-backlog` said the project did not exist, because Jira answers 404 to
