@@ -67,9 +67,9 @@ update; the person approves it; only then is anything written.
    - `assignee` (optional): set it only when the person says who should own
      the issue - a project member's name exactly as Redmine shows it (case
      does not matter), or `"me"` for the person running the command (also when
-     they say "eu"/"assign it to me"). Never guess an assignee, and never derive
-     one from git authors or commit history; if the person asks to reassign but
-     it is unclear to whom, ask who. Leave the key out to keep the current
+     they say "eu"/"assign it to me"). Never guess an assignee, and
+     never derive one from git authors or commit history; if the person asks to
+     reassign but it is unclear to whom, ask who. Leave the key out to keep the current
      assignee. The dry-run shows `assignee <current> -> <new>` (no line when it
      is already that person). A name that is not a member of the project is an
      error that lists the members; a name two members share is ambiguous and is

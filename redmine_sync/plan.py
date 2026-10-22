@@ -123,7 +123,7 @@ class AssigneeResolver:
             for membership in self._client.list_memberships(self._project):
                 user = membership.get("user")
                 if user and "id" in user:
-                    members[user["id"]] = user.get("name", "")
+                    members[user["id"]] = (user.get("name") or "").strip()
             self._members = members
         return self._members
 

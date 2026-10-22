@@ -31,6 +31,7 @@ class BacklogSkillTests(unittest.TestCase):
         self.assertIn("`assignee`", plan_step)
         self.assertIn("only when the person says who", plan_step)
         self.assertIn("Never guess an assignee", plan_step)
+        self.assertIn("never derive one from git", plan_step)
         self.assertIn('"me"', plan_step)
         self.assertIn("not a member", plan_step)
         self.assertIn("ambiguous", plan_step)

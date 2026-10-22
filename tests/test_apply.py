@@ -223,6 +223,23 @@ class AssigneeApplyTests(unittest.TestCase):
         self.assertIn("Assignee is invalid", report.error)
         self.assertEqual(self.fake.issues[101]["journals"], [])
 
+    def test_comment_put_refused_after_the_status_landed_says_what_was_written(self):
+        self.fake.unassignable.add(5)
+        report = self.run_apply(Update("EX-01.1", "handing over", status="In Progress",
+                                       done_ratio=50, assignee="Maria Silva"))
+        self.assertEqual(self.fake.issues[101]["status_id"], 2)  # the status PUT landed
+        self.assertEqual(self.fake.issues[101]["journals"], [])
+        self.assertIn("status New -> In Progress was applied", report.error)
+        self.assertIn("the comment, % Done and assignee were not written", report.error)
+        self.assertIn("Assignee is invalid", report.error)
+        self.assertIn("remove `assignee` from this row and re-run", report.error)
+
+    def test_comment_put_refused_with_nothing_written_before_keeps_the_plain_error(self):
+        self.fake.unassignable.add(5)
+        report = self.run_apply(Update("EX-01.1", "handing over", assignee="Maria Silva"))
+        self.assertIn("Assignee is invalid", report.error)
+        self.assertNotIn("was applied", report.error)
+
 
 if __name__ == "__main__":
     unittest.main()

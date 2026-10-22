@@ -6,7 +6,7 @@ import unittest
 from redmine_sync.backlog_apply import apply_backlog_plan, fix_parents, update_descriptions
 from redmine_sync.backlog_file import parse_backlog_file
 from redmine_sync.backlog_plan import build_backlog_plan
-from redmine_sync.client import Client
+from redmine_sync.client import Client, TransportError
 from tests.fake_redmine import demo_fake
 
 
@@ -153,6 +153,22 @@ class BacklogAssigneeApplyTests(unittest.TestCase):
         self.assertIsNone(again.error)
         self.assertEqual([o.result for o in again.nodes], ["skipped", "skipped"])
         self.assertEqual(len(self.fake.issues), before)
+
+    def test_failed_read_back_says_to_check_the_assignee(self):
+        plan = self._plan(self._doc())
+        orig = self.client.get_issue
+
+        def broken(issue_id, include=("journals", "allowed_statuses")):
+            if tuple(include) == ():
+                raise TransportError("cannot reach the fake (simulated)")
+            return orig(issue_id, include)
+
+        self.client.get_issue = broken
+        report = apply_backlog_plan(self.client, plan, write=True)
+        self.assertIn("could not be read back", report.error)
+        self.assertIn("check the assignee in Redmine", report.error)
+        self.assertNotIn("assign it in Redmine", report.error)
+        self.assertIn("created", report.error)
 
     def test_redmine_rejecting_the_assignee_is_reported(self):
         self.fake.unassignable.add(5)

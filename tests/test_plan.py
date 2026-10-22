@@ -356,6 +356,17 @@ class AssigneePlanTests(unittest.TestCase):
         self.assertIn("  assignee - -> Maria Silva", text)
         self.assertIn("  assignee João Costa -> Maria Silva", text)
 
+    def test_member_names_are_shown_without_stray_spaces(self):
+        for m in self.fake.memberships["demo"]:
+            if (m.get("user") or {}).get("id") == 6:
+                m["user"]["name"] = "  João Costa "
+        p = self.plan(Update("EX-01.1", "a", assignee="joão costa"))
+        self.assertTrue(p.ok, p.errors)
+        self.assertEqual(p.rows[0].target_assignee, "João Costa")
+        self.assertIn("  assignee - -> João Costa\n", format_plan(p))
+        p = self.plan(Update("EX-01.1", "a", assignee="Nobody"))
+        self.assertIn("members: João Costa, Maria Silva", p.errors[0])
+
     def test_dry_run_omits_an_unchanged_assignee(self):
         self.fake.issues[101]["assigned_to_id"] = 5
         text = format_plan(self.plan(Update("EX-01.1", "a", assignee="Maria Silva")))

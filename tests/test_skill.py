@@ -44,6 +44,7 @@ class SkillTests(unittest.TestCase):
         self.assertIn("`assignee`", fields)
         self.assertIn("only when the person says who", fields)
         self.assertIn("Never guess an assignee", fields)
+        self.assertIn("never derive one from git", fields)
         self.assertIn('"me"', fields)
         self.assertIn("not a member", fields)
         self.assertIn("ambiguous", fields)
