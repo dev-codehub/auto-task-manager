@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 
 from jira_sync.apply import apply_plan
-from jira_sync.client import Client, ForbiddenError, TransportError
+from jira_sync.client import Client, ForbiddenError, RejectedError, TransportError
 from jira_sync.config import Config
 from jira_sync.plan import build_plan, has_marker
 from jira_sync.render import format_plan, format_report
@@ -280,6 +280,32 @@ class JiraAssigneeApplyTests(unittest.TestCase):
         self.assertNotIn("already done on this issue", report.error)
         self.assertEqual(self.fake.issues["SCRUM-1"]["fields"]["status"], {"name": "In Progress"})
         self.assertNotIn(POINTS, self.fake.issues["SCRUM-1"]["fields"])
+        self.assertEqual(self.comments("SCRUM-1"), [])
+
+    def test_several_things_applied_before_a_refused_edit_were_applied(self):
+        self.fake.workflow["To Do"].append(
+            {"id": "41", "name": "Close", "to": "Done", "fields": {"resolution": RESOLUTION}})
+        self.fake.unassignable.add("acc-maria")
+        report = self.run_apply(Update("SCRUM-1", "n", status="Done", assignee="Maria Silva",
+                                       transition_fields={"Resolution": "Done"}))
+        self.assertIn("status To Do -> Done; Resolution = Done were applied; "
+                      "the assignee and the comment were not written - ", report.error)
+        self.assertNotIn("was applied", report.error)
+        self.assertEqual(self.comments("SCRUM-1"), [])
+
+    def test_story_points_refused_after_the_transition_say_what_landed(self):
+        def refuses(key, fields):
+            raise RejectedError(f"Jira rejected PUT /rest/api/3/issue/{key}: "
+                                f"{POINTS}: Field cannot be set")
+
+        self.client.update_issue = refuses
+        report = self.run_apply(Update("SCRUM-1", "n", status="In Progress", story_points=3))
+        self.assertIn("status To Do -> In Progress was applied; story points and the comment "
+                      "were not written - Jira rejected PUT /rest/api/3/issue/SCRUM-1: "
+                      f"{POINTS}: Field cannot be set", report.error)
+        self.assertNotIn("assignee", report.error)
+        self.assertNotIn("already done on this issue", report.error)
+        self.assertEqual(self.fake.issues["SCRUM-1"]["fields"]["status"], {"name": "In Progress"})
         self.assertEqual(self.comments("SCRUM-1"), [])
 
     def test_an_assignee_refused_with_nothing_else_written_still_says_how_to_go_on(self):

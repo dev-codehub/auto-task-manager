@@ -170,7 +170,8 @@ def _refused(error: JiraError, fields: Dict[str, Any], row: Row, verified: List[
     unwritten.append("the comment")
     listed = (unwritten[0] if len(unwritten) == 1
               else ", ".join(unwritten[:-1]) + " and " + unwritten[-1])
-    raise _AlreadyStated(f"{'; '.join(verified)} was applied; {listed} "
+    raise _AlreadyStated(f"{'; '.join(verified)} "
+                         f"{'was' if len(verified) == 1 else 'were'} applied; {listed} "
                          f"{'was' if len(unwritten) == 1 else 'were'} not written - "
                          f"{error}{hint}")
 

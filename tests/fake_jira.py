@@ -13,10 +13,12 @@ It reproduces, on purpose, the ways a real site disagrees with a naive client:
   answers 403.
 * ``answer_html`` (a login page where JSON should be) and ``redirect_to``.
 * ``GET /user/assignable/search`` works the way Atlassian documents it: it
-  takes the ``startAt``/``maxResults`` range of the users the ``query``
-  matches (at most ``user_page_size`` of them) and only then drops those not
-  assignable in the project, so a page can be short while more users follow.
+  takes the ``startAt``/``maxResults`` window (``maxResults`` defaults to 50)
+  of the users the ``query`` matches and only then drops those not assignable
+  in the project, so a page can be short, or empty, while more users follow.
   It returns apps and inactive users too; a client must skip them itself.
+  To exercise paging with few users, a test asks for a small window
+  (``Client.assignable_page_size``) rather than the fake shrinking it.
 * ``unassignable``: account ids the search lists, but whose assignment Jira
   refuses with a 400 on the write (a permission lost since the dry-run).
 * ``omit_keys``: top-level keys left out of every JSON object answered (a
@@ -53,7 +55,6 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 API = "/rest/api/3"
 SEARCH_PAGE_SIZE = 2
-USER_PAGE_SIZE = 2
 
 
 class FakeJira:
@@ -75,7 +76,6 @@ class FakeJira:
         # project key -> account ids assignable to its issues, in search order.
         self.assignable: Dict[str, List[str]] = {}
         self.unassignable: Set[str] = set()
-        self.user_page_size = USER_PAGE_SIZE
         self.ignored_fields: Set[str] = set()
         self.forbidden: Set[str] = set()
         self.stuck: Set[str] = set()
@@ -86,6 +86,8 @@ class FakeJira:
         self.requests: List[str] = []
         self.writes: List[Tuple[str, str, dict]] = []
         self.queries: List[str] = []
+        # The query strings exactly as they arrived, still URL-encoded.
+        self.raw_queries: List[str] = []
         self.last_authorization: Optional[str] = None
         self._next_issue_id = 10000
         self._next_number: Dict[str, int] = {}
@@ -283,7 +285,7 @@ class FakeJira:
                    if wanted in u["displayName"].casefold()
                    or wanted in u.get("emailAddress", "").casefold()]
         start = int(query.get("startAt", ["0"])[0])
-        size = min(int(query.get("maxResults", ["50"])[0]), self.user_page_size)
+        size = int(query.get("maxResults", ["50"])[0])
         allowed = self.assignable.get(key, [])
         return 200, [dict(u) for u in matched[start:start + size] if u["accountId"] in allowed]
 
@@ -443,6 +445,7 @@ def _handler_for(fake: FakeJira):
             path = urlparse(self.path).path
             fake.requests.append(f"{method} {path}")
             fake.queries.append(unquote(urlparse(self.path).query))
+            fake.raw_queries.append(urlparse(self.path).query)
             if write:
                 fake.writes.append((method, path, body if body is not None else {}))
             if fake.redirect_to:

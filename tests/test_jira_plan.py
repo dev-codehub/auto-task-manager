@@ -446,7 +446,8 @@ class AssigneePlanTests(unittest.TestCase):
         self.assertTrue(p.ok, p.errors)
         self.assertEqual(len(self.searches()), once)
 
-    def test_the_search_follows_its_pages_to_a_user_far_down(self):
+    def test_the_search_follows_its_windows_to_a_user_far_down(self):
+        self.client.assignable_page_size = 2
         for n in range(6):
             self.fake.add_user(f"acc-s{n}", f"Maria Silvana {n}")
         self.fake.add_user("acc-x", "Maria Silva Outside", projects=())
@@ -457,7 +458,8 @@ class AssigneePlanTests(unittest.TestCase):
         p = self.plan(Update("SCRUM-3", "a", assignee="Maria Silva"))
         self.assertTrue(p.ok, p.errors)
         self.assertEqual(p.rows[0].target_assignee_id, "acc-maria")
-        self.assertGreater(len(self.searches()), 3)
+        # Windows at 0, 2, 4 and 6 (where the outsider is dropped), then the empty one.
+        self.assertEqual(len(self.searches()), 5)
 
 
 if __name__ == "__main__":
