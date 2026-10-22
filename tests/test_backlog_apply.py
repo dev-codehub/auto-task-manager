@@ -110,6 +110,57 @@ class BacklogApplyTests(unittest.TestCase):
         self.assertIn("blocks", report.error)
 
 
+class BacklogAssigneeApplyTests(unittest.TestCase):
+    def setUp(self):
+        self.fake = demo_fake().start()
+        self.client = Client(self.fake.url, self.fake.key)
+
+    def tearDown(self):
+        self.fake.stop()
+
+    def _doc(self):
+        d = doc()
+        d["nodes"][1]["assignee"] = "Maria Silva"
+        return d
+
+    def _plan(self, d):
+        plan = build_backlog_plan(self.client, parse_backlog_file(json.dumps(d)))
+        self.assertTrue(plan.ok, plan.errors)
+        return plan
+
+    def test_assignee_is_sent_on_create_and_verified(self):
+        report = apply_backlog_plan(self.client, self._plan(self._doc()), write=True)
+        self.assertIsNone(report.error)
+        parent_id, child_id = (o.issue_id for o in report.nodes)
+        self.assertEqual(self.fake.issues[child_id]["assigned_to_id"], 5)
+        self.assertNotIn("assigned_to_id", self.fake.issues[parent_id])
+
+    def test_silently_ignored_assignee_stops_the_run_saying_it_was_created(self):
+        self.fake.ignore_assignee = True
+        report = apply_backlog_plan(self.client, self._plan(self._doc()), write=True)
+        self.assertIsNotNone(report.error)
+        self.assertIn("US-90.1", report.error)
+        self.assertIn("assignee", report.error)
+        self.assertIn("Maria Silva", report.error)
+        self.assertIn("created", report.error)
+        self.assertEqual([o.result for o in report.nodes], ["created", "created"])
+        self.assertEqual(report.relations, [])  # stopped before the relations
+
+        # A re-run finds the issue and skips it - nothing is created twice.
+        before = len(self.fake.issues)
+        self.fake.ignore_assignee = False
+        again = apply_backlog_plan(self.client, self._plan(self._doc()), write=True)
+        self.assertIsNone(again.error)
+        self.assertEqual([o.result for o in again.nodes], ["skipped", "skipped"])
+        self.assertEqual(len(self.fake.issues), before)
+
+    def test_redmine_rejecting_the_assignee_is_reported(self):
+        self.fake.unassignable.add(5)
+        report = apply_backlog_plan(self.client, self._plan(self._doc()), write=True)
+        self.assertIn("Assignee is invalid", report.error)
+        self.assertEqual([o.result for o in report.nodes], ["created"])
+
+
 class FixParentsTests(unittest.TestCase):
     def setUp(self):
         self.fake = demo_fake().start()

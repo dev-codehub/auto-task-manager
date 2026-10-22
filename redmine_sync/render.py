@@ -79,7 +79,8 @@ def format_backlog_plan(plan) -> str:
             lines.append(f"  {pn.node.id:14} already exists as #{pn.issue_id}")
         else:
             parent = f" (parent {pn.parent_ref})" if pn.parent_ref else ""
-            lines.append(f"  {pn.node.id:14} would create{parent}")
+            assignee = f", assignee {pn.assignee_name}" if pn.assignee_id is not None else ""
+            lines.append(f"  {pn.node.id:14} would create{parent}{assignee}")
     for pr in plan.relations:
         r = pr.relation
         lines.append(f"  {r.from_id} {r.type} {r.to_id}"

@@ -6,6 +6,7 @@ import unittest
 from redmine_sync.backlog_file import parse_backlog_file
 from redmine_sync.backlog_plan import build_backlog_plan
 from redmine_sync.client import Client
+from redmine_sync.render import format_backlog_plan
 from tests.fake_redmine import demo_fake
 
 
@@ -152,6 +153,82 @@ class BacklogPlanTests(unittest.TestCase):
         plan = build_backlog_plan(self.client, f)
         self.assertTrue(plan.ok, plan.errors)
         self.assertTrue(plan.relations[0].exists)
+
+
+class BacklogAssigneePlanTests(unittest.TestCase):
+    MEMBERSHIPS = "GET /projects/demo/memberships.json"
+
+    def setUp(self):
+        self.fake = demo_fake().start()
+        self.client = Client(self.fake.url, self.fake.key)
+
+    def tearDown(self):
+        self.fake.stop()
+
+    def plan(self, d):
+        return build_backlog_plan(self.client, parse_backlog_file(json.dumps(d)))
+
+    def test_node_assignee_is_resolved_to_the_member(self):
+        d = doc()
+        d["nodes"][0]["assignee"] = "maria silva"
+        d["nodes"][1]["assignee"] = "me"
+        plan = self.plan(d)
+        self.assertTrue(plan.ok, plan.errors)
+        self.assertEqual((plan.order[0].assignee_id, plan.order[0].assignee_name),
+                         (5, "Maria Silva"))
+        self.assertEqual((plan.order[1].assignee_id, plan.order[1].assignee_name),
+                         (1, "Test User"))
+        self.assertEqual(self.fake.requests.count(self.MEMBERSHIPS), 1)
+
+    def test_unknown_assignee_is_a_plan_error_listing_members(self):
+        d = doc()
+        d["nodes"][1]["assignee"] = "Developers"  # a group, never a candidate
+        plan = self.plan(d)
+        self.assertFalse(plan.ok)
+        self.assertEqual(len(plan.errors), 1)
+        self.assertIn("US-90.1", plan.errors[0])
+        self.assertIn("João Costa, Maria Silva, Test User", plan.errors[0])
+
+    def test_ambiguous_assignee_is_a_plan_error_naming_both_ids(self):
+        self.fake.add_member("demo", 7, "Maria Silva")
+        d = doc()
+        d["nodes"][0]["assignee"] = "Maria Silva"
+        plan = self.plan(d)
+        self.assertFalse(plan.ok)
+        self.assertIn("ambiguous", plan.errors[0])
+        self.assertIn("id 5", plan.errors[0])
+        self.assertIn("id 7", plan.errors[0])
+
+    def test_me_who_is_not_a_member_is_a_plan_error(self):
+        self.fake.memberships["demo"] = []
+        d = doc()
+        d["nodes"][0]["assignee"] = "me"
+        plan = self.plan(d)
+        self.assertFalse(plan.ok)
+        self.assertIn("not a member", plan.errors[0])
+
+    def test_memberships_not_requested_when_no_node_sets_an_assignee(self):
+        plan = self.plan(doc())
+        self.assertTrue(plan.ok, plan.errors)
+        self.assertNotIn(self.MEMBERSHIPS, self.fake.requests)
+        self.assertIsNone(plan.order[0].assignee_id)
+
+    def test_an_existing_node_assignee_is_not_resolved(self):
+        # Applied only on creation: an issue that already exists is skipped.
+        d = doc()
+        d["nodes"] = [{"id": "EX-01.1", "subject": "EX-01.1 Build the thing", "description": "d",
+                       "tracker": "Task", "priority": "Normal", "parent": None,
+                       "assignee": "Nobody"}]
+        plan = self.plan(d)
+        self.assertTrue(plan.ok, plan.errors)
+        self.assertNotIn(self.MEMBERSHIPS, self.fake.requests)
+
+    def test_dry_run_shows_the_assignee(self):
+        d = doc()
+        d["nodes"][1]["assignee"] = "Maria Silva"
+        text = format_backlog_plan(self.plan(d))
+        self.assertIn("would create (parent US-90), assignee Maria Silva", text)
+        self.assertNotIn("would create, assignee", text)
 
 
 if __name__ == "__main__":

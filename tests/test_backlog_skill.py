@@ -26,6 +26,16 @@ class BacklogSkillTests(unittest.TestCase):
     def test_plan_step_is_read_only_and_comes_first(self):
         self.assertIn("redmine-backlog plan", step(1))
 
+    def test_assignee_is_set_only_when_the_person_says_who(self):
+        plan_step = step(1)
+        self.assertIn("`assignee`", plan_step)
+        self.assertIn("only when the person says who", plan_step)
+        self.assertIn("Never guess an assignee", plan_step)
+        self.assertIn('"me"', plan_step)
+        self.assertIn("not a member", plan_step)
+        self.assertIn("ambiguous", plan_step)
+        self.assertIn("only when the issue is created", plan_step)
+
     def test_write_requires_explicit_yes(self):
         found = False
         for n in range(1, 10):
