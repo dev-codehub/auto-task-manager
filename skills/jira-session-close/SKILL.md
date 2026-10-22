@@ -82,6 +82,19 @@ update; the person approves it; only then is anything written.
      cannot set (user, multi-select, version, rich text and the like) is
      reported as "field not supported, set it in Jira": tell the person, and
      they set it in Jira themselves.
+   - `assignee` (optional): set it only when the person says who should own
+     the issue - the person's display name exactly as Jira shows it (case does
+     not matter), their email if Jira shows it, or `"me"` for the account
+     running the command (also when they say "eu"/"assign it to me"). Never
+     guess an assignee, and never derive one from git authors or commit
+     history; if the person asks to reassign but it is unclear to whom, ask
+     who. Leave the key out to keep the current assignee. The dry-run shows
+     `assignee <current> -> <new>` (no line when it is already that person).
+     A name that matches no user who can be assigned issues in the project is
+     an error (not assignable) listing the users the search found; a name two
+     users share is ambiguous and is an error naming both, with their
+     accountIds. Nothing is written while any of these stands - ask the
+     person, fix the file and dry-run again.
 
 4. **Dry-run:** `jira-sync apply <file>`. If it reports errors, fix the file
    (asking the person for any missing value) and dry-run again. Then show the
@@ -98,7 +111,12 @@ update; the person approves it; only then is anything written.
    is outside it (network, VPN), the dry-run will show the same plan, and once
    the person says yes, `--write` skips the issues already finished. If the
    file has to change, that is a new update: dry-run again, show it, and ask
-   again before any `--write`.
+   again before any `--write`. An `assignee was sent as ... but reads back
+   as ...` error means Jira dropped the assignee (usually the field is not on
+   the issue's edit screen); an error saying Jira refused the assignee names
+   what was applied and what was not. Either way the comment was not written:
+   tell the person, and with their agreement remove `assignee` from that row
+   (they assign the issue in Jira), then dry-run again and ask again.
 
 7. **Offer to commit the update file** on its own, so the repository records
    what each session reported. Commit it only if the person agrees.

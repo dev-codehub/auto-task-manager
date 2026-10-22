@@ -33,6 +33,9 @@ def format_plan(plan: Plan) -> str:
                 out.append(f"  {name} = {display(sent)}")
             if row.story_points_target is not None:
                 out.append(f"  story points -> {display(row.story_points_target)}")
+            if row.target_assignee_id is not None:
+                out.append(f"  assignee {row.current_assignee or '(nobody)'} -> "
+                           f"{row.target_assignee}")
             lines = row.update.note.strip().splitlines()
             for line in lines[:3]:
                 out.append(f"  | {line}")

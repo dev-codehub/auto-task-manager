@@ -11,6 +11,8 @@ TIMEOUT = 30
 API = "/rest/api/3"
 PAGE = 50
 SEARCH_PAGE = 100
+# GET /user/assignable/search looks no further than the thousandth user.
+ASSIGNABLE_LIMIT = 1000
 
 
 class JiraError(Exception):
@@ -67,6 +69,33 @@ class Client:
     def create_screen_fields(self, project: str, type_id: str) -> List[dict]:
         return self._paged(
             f"{API}/issue/createmeta/{_quote(project)}/issuetypes/{_quote(type_id)}", "fields")
+
+    def assignable_users(self, project_key: str, query: str) -> List[dict]:
+        """Users who can be assigned issues in the project and whose name or
+        email matches `query`, as GET /user/assignable/search returns them
+        (apps and inactive users included; filtering them is the caller's
+        job). Atlassian documents that it takes the startAt/maxResults range
+        first and only then drops the unassignable, so a short page is not the
+        last one: the next page starts after what came back, and paging stops
+        at an empty page or at the 1000 users the operation reaches."""
+        users: List[dict] = []
+        seen = set()
+        start = 0
+        while start < ASSIGNABLE_LIMIT:
+            params = urllib.parse.urlencode({"project": project_key, "query": query,
+                                             "startAt": start, "maxResults": PAGE})
+            page = self._request("GET", f"{API}/user/assignable/search?{params}")
+            if not isinstance(page, list):
+                raise TransportError(f"unexpected answer from {self._base} to GET "
+                                     f"{API}/user/assignable/search: not a list of users")
+            if not page:
+                break
+            for user in page:
+                if isinstance(user, dict) and user.get("accountId") not in seen:
+                    seen.add(user.get("accountId"))
+                    users.append(user)
+            start += len(page)
+        return users
 
     def search(self, jql: str, fields: Sequence[str]) -> List[dict]:
         issues: List[dict] = []

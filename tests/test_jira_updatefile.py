@@ -96,6 +96,17 @@ class JiraUpdateFileTests(unittest.TestCase):
         self.assertIn("update 1", str(cm.exception))
         self.assertIn("update 2", str(cm.exception))
 
+    def test_assignee_is_an_optional_non_empty_string_kept_stripped(self):
+        uf = parse_update_file(doc({"issue": "SCRUM-1", "note": "n", "assignee": " Maria Silva "},
+                                   {"issue": "SCRUM-2", "note": "n", "assignee": "me"},
+                                   {"issue": "SCRUM-3", "note": "n"}))
+        self.assertEqual([u.assignee for u in uf.updates], ["Maria Silva", "me", None])
+        self.assertEqual(Update("SCRUM-1", "n").assignee, None)
+        for value in ("", "  ", 7, None, ["me"], {"accountId": "a"}):
+            with self.assertRaises(UpdateFileError, msg=repr(value)) as cm:
+                parse_update_file(doc({"issue": "SCRUM-1", "note": "n", "assignee": value}))
+            self.assertIn("'assignee'", str(cm.exception))
+
     def test_invalid_json_and_non_utf8(self):
         with self.assertRaises(UpdateFileError) as cm:
             parse_update_file("{nope", source="u.json")

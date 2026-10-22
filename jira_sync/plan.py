@@ -41,6 +41,85 @@ def has_marker(comments: Optional[List[dict]], session: str, account_id: str) ->
     return False
 
 
+class ResolveError(Exception):
+    pass
+
+
+_MAX_LISTED_USERS = 20
+
+
+def _is_candidate(user: dict) -> bool:
+    """Only an active person's account can be named: never an app or an
+    integration's account, never a deactivated one."""
+    return (isinstance(user, dict) and isinstance(user.get("accountId"), str)
+            and user.get("accountType") == "atlassian" and user.get("active") is True)
+
+
+def _user_name(user: dict) -> str:
+    return (user.get("displayName") or "").strip()
+
+
+class AssigneeResolver:
+    """Resolves an 'assignee' value - a user's display name as Jira shows it,
+    their email when Jira shows it, or "me" - to (accountId, display name)
+    among the users assignable in the project. Each search runs only when
+    something asks, and once per run. A name that matches nobody, or more
+    than one user, is an error: picking one silently would assign the wrong
+    person."""
+
+    def __init__(self, client: Client, project_key: str, me: Optional[dict] = None):
+        self._client = client
+        self._project = project_key
+        self._me = me
+        self._found: Dict[str, List[dict]] = {}
+
+    def _search(self, text: str) -> List[dict]:
+        key = text.casefold()
+        if key not in self._found:
+            self._found[key] = [u for u in self._client.assignable_users(self._project, text)
+                                if _is_candidate(u)]
+        return self._found[key]
+
+    def resolve(self, value: str) -> Tuple[str, str]:
+        wanted = value.strip()
+        if wanted.casefold() == "me":
+            return self._resolve_me()
+        folded = wanted.casefold()
+        users = self._search(wanted)
+        matches = sorted({u["accountId"]: u for u in users
+                          if _user_name(u).casefold() == folded
+                          or (u.get("emailAddress") or "").strip().casefold() == folded
+                          }.values(), key=lambda u: (_user_name(u).casefold(), u["accountId"]))
+        if len(matches) > 1:
+            both = ", ".join(f"{_user_name(u)} (accountId {u['accountId']})" for u in matches)
+            raise ResolveError(
+                f"assignee '{wanted}' is ambiguous, it matches {both}; give the person's "
+                f"email if Jira shows it, or assign the issue in Jira")
+        if not matches:
+            names = sorted({_user_name(u) for u in users}, key=lambda n: (n.casefold(), n))
+            listed = ", ".join(names[:_MAX_LISTED_USERS]) or "none"
+            more = len(names) - _MAX_LISTED_USERS
+            if more > 0:
+                listed += f" (and {more} more)"
+            raise ResolveError(
+                f"assignee '{wanted}' is not assignable in project '{self._project}' (no "
+                f"active user's name, or visible email, is exactly that); assignable users the "
+                f"search for '{wanted}' found: {listed}")
+        user = matches[0]
+        return user["accountId"], _user_name(user)
+
+    def _resolve_me(self) -> Tuple[str, str]:
+        if self._me is None:
+            self._me = self._client.myself()
+        account_id = self._me["accountId"]
+        name = _user_name(self._me) or (self._me.get("emailAddress") or "").strip()
+        found = [u for u in self._search(name) if u["accountId"] == account_id] if name else []
+        if not found:
+            raise ResolveError(f"assignee 'me' ({name or account_id}) is not assignable in "
+                               f"project '{self._project}'")
+        return account_id, _user_name(found[0]) or name
+
+
 _DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}(-\d+)?")
 
 
@@ -70,6 +149,11 @@ class Row:
     story_points_target: Optional[float] = None
     already_applied: bool = False
     warnings: List[str] = field(default_factory=list)
+    current_assignee_id: Optional[str] = None
+    current_assignee: str = ""
+    # Set only when the update names an assignee who is not already the one.
+    target_assignee_id: Optional[str] = None
+    target_assignee: Optional[str] = None
 
 
 @dataclass
@@ -221,8 +305,10 @@ def find_story_points_field(client: Client,
 
 
 def build_plan(client: Client, config: Config, update_file: UpdateFile) -> Plan:
-    account_id = client.myself()["accountId"]
+    me = client.myself()
+    account_id = me["accountId"]
     project_key = client.get_project(config.project)["key"]
+    assignees = AssigneeResolver(client, project_key, me)
     points_field, points_problem = _story_points_field(client, config)
     rows: List[Row] = []
     errors: List[str] = []
@@ -241,7 +327,7 @@ def build_plan(client: Client, config: Config, update_file: UpdateFile) -> Plan:
             continue
         seen[update.issue] = n
         try:
-            issue = client.get_issue(update.issue, ("summary", "status", "project"))
+            issue = client.get_issue(update.issue, ("summary", "status", "project", "assignee"))
         except NotFoundError:
             errors.append(f"{where}: {update.issue} does not exist or is not visible to you")
             continue
@@ -254,10 +340,22 @@ def build_plan(client: Client, config: Config, update_file: UpdateFile) -> Plan:
 
         row.subject = fields.get("summary", "")
         row.current_status = (fields.get("status") or {}).get("name", "")
+        assigned = fields.get("assignee") or {}
+        row.current_assignee_id = assigned.get("accountId")
+        row.current_assignee = _user_name(assigned)
         row.already_applied = has_marker(client.list_comments(update.issue),
                                          update_file.session, account_id)
         if row.already_applied:
             continue
+
+        if update.assignee is not None:
+            try:
+                assignee_id, assignee_name = assignees.resolve(update.assignee)
+            except ResolveError as e:
+                errors.append(f"{where}: {e}")
+            else:
+                if assignee_id != row.current_assignee_id:
+                    row.target_assignee_id, row.target_assignee = assignee_id, assignee_name
 
         if update.status is None:
             if update.transition_fields:

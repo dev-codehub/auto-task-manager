@@ -146,6 +146,37 @@ class SessionCloseSkillTests(unittest.TestCase):
         for kind in ("user", "multi-select", "version"):
             self.assertIn(kind, fields)
 
+    def test_update_file_format_names_the_assignee_key(self):
+        self.assertIn("`assignee`", step(self.NAME, 3))
+
+    def test_assignee_is_set_only_when_the_person_says_who_never_guessed(self):
+        fields = step(self.NAME, 3)
+        self.assertIn("only when the person says who", fields)
+        self.assertIn("Never guess an assignee", fields)
+        self.assertIn("never derive one from git authors or commit history", fields)
+        self.assertIn("ask who", fields)
+        self.assertIn("Leave the key out to keep the current assignee", fields)
+
+    def test_assignee_value_is_an_exact_name_an_email_or_me(self):
+        fields = step(self.NAME, 3)
+        self.assertIn("display name exactly as Jira shows it", fields)
+        self.assertIn("email", fields)
+        self.assertIn('`"me"`', fields)
+
+    def test_assignee_errors_are_never_resolved_by_picking(self):
+        fields = step(self.NAME, 3)
+        self.assertIn("not assignable", fields)
+        self.assertIn("ambiguous", fields)
+        self.assertIn("accountIds", fields)
+        self.assertIn("Nothing is written while any of these stands", fields)
+        self.assertIn("assignee <current> -> <new>", fields)
+
+    def test_an_assignee_jira_drops_or_refuses_means_removing_it_from_the_row(self):
+        writing = step(self.NAME, 6)
+        self.assertIn("assignee was sent as", writing)
+        self.assertIn("edit screen", writing)
+        self.assertIn("remove `assignee` from that row", writing)
+
     def test_dry_run_is_shown_unedited(self):
         dry = step(self.NAME, 4)
         self.assertIn("jira-sync apply <file>", dry)

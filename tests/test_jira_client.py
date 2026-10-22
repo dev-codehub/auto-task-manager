@@ -315,6 +315,43 @@ class FakeJiraShapeTests(unittest.TestCase):
         self.client.do_transition("SCRUM-1", "11", {})
         self.assertEqual(self.fake.issues["SCRUM-1"]["fields"]["status"]["name"], "To Do")
 
+    def test_assignable_users_follows_short_pages_until_an_empty_one(self):
+        # The fake takes 2 users per range and then drops the unassignable,
+        # as Jira documents: a page shorter than asked is not the last one.
+        self.fake.add_user("acc-a", "Ana Costa")
+        self.fake.add_user("acc-x", "Ana Outside", projects=())
+        self.fake.add_user("acc-b", "Ana Lima", email="ana.lima@example.com")
+        self.fake.add_user("acc-c", "Ana Reis")
+        found = self.client.assignable_users("SCRUM", "ana")
+        self.assertEqual([u["accountId"] for u in found], ["acc-a", "acc-b", "acc-c"])
+        self.assertEqual(found[1]["emailAddress"], "ana.lima@example.com")
+        searches = [q for r, q in zip(self.fake.requests, self.fake.queries)
+                    if r == "GET /rest/api/3/user/assignable/search"]
+        self.assertGreater(len(searches), 2)
+        self.assertIn("project=SCRUM", searches[0])
+        self.assertIn("query=ana", searches[0])
+        self.assertIn("startAt=0", searches[0])
+        self.assertEqual(self.fake.writes, [])
+
+    def test_assignable_users_encodes_the_query(self):
+        self.fake.add_user("acc-m", "María Silva & Co")
+        found = self.client.assignable_users("SCRUM", "María Silva & Co")
+        self.assertEqual([u["accountId"] for u in found], ["acc-m"])
+
+    def test_fake_refuses_an_assignee_of_the_wrong_shape_or_not_assignable(self):
+        self.fake.add_user("acc-x", "Outsider", projects=())
+        for value in ("acc-1", {"id": "acc-1"}, {"accountId": "acc-x"}, {"name": "Tester"}):
+            self.assertEqual(self.raw("PUT", "/issue/SCRUM-1", {"fields": {"assignee": value}}),
+                             400, value)
+        self.fake.unassignable.add("acc-1")
+        with self.assertRaises(RejectedError) as cm:
+            self.client.update_issue("SCRUM-1", {"assignee": {"accountId": "acc-1"}})
+        self.assertIn("cannot be assigned", str(cm.exception))
+        self.assertNotIn("assignee", self.fake.issues["SCRUM-1"]["fields"])
+        self.fake.unassignable.clear()
+        self.client.update_issue("SCRUM-1", {"assignee": {"accountId": "acc-1"}})
+        self.assertEqual(self.fake.issues["SCRUM-1"]["fields"]["assignee"]["displayName"], "Tester")
+
     def test_forbidden_covers_comments_and_transitions(self):
         self.fake.forbidden.add("SCRUM-1")
         with self.assertRaises(ForbiddenError):

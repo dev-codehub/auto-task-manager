@@ -315,5 +315,150 @@ class PlanTests(unittest.TestCase):
         self.assertIn("'status'", p.errors[0])
 
 
+ASSIGNABLE_SEARCH = "GET /rest/api/3/user/assignable/search"
+
+
+class AssigneePlanTests(unittest.TestCase):
+    def setUp(self):
+        # demo_fake has Tester (acc-1, the account the tests run as) assignable
+        # in SCRUM. The inactive "Maria Silva" and the app "Mario Silva" would
+        # make those names ambiguous if they were ever counted.
+        self.fake = demo_fake().start()
+        self.client = Client(self.fake.url, self.fake.email, self.fake.token)
+        self.config = Config(url=self.fake.url, project="SCRUM")
+        self.fake.add_user("acc-maria", "Maria Silva")  # email hidden
+        self.fake.add_user("acc-old", "Maria Silva", email="old@example.com", active=False)
+        self.fake.add_user("acc-mario", "Mario Silva", email="mario@example.com")
+        self.fake.add_user("acc-bot", "Mario Silva", account_type="app")
+        self.fake.add_user("acc-ana1", "Ana Costa")
+        self.fake.add_user("acc-ana2", "Ana Costa", email="ana2@example.com")
+
+    def tearDown(self):
+        self.fake.stop()
+
+    def plan(self, *updates, session="2026-10-19-jira"):
+        return build_plan(self.client, self.config, UpdateFile(session, list(updates)))
+
+    def searches(self):
+        return [r for r in self.fake.requests if r == ASSIGNABLE_SEARCH]
+
+    def test_a_display_name_matches_exactly_ignoring_case_and_spaces(self):
+        p = self.plan(Update("SCRUM-3", "a", assignee="  maria SILVA "))
+        self.assertTrue(p.ok, p.errors)
+        row = p.rows[0]
+        self.assertEqual((row.target_assignee_id, row.target_assignee), ("acc-maria", "Maria Silva"))
+        self.assertEqual((row.current_assignee_id, row.current_assignee), (None, ""))
+        self.assertEqual(self.fake.writes, [])
+
+    def test_an_email_matches_when_jira_shows_it(self):
+        p = self.plan(Update("SCRUM-3", "a", assignee="MARIO@example.com"))
+        self.assertTrue(p.ok, p.errors)
+        self.assertEqual(p.rows[0].target_assignee_id, "acc-mario")
+
+    def test_a_hidden_email_matches_nobody(self):
+        self.fake.users["acc-maria"]["emailAddress"] = "maria@example.com"
+        self.assertTrue(self.plan(Update("SCRUM-3", "a", assignee="maria@example.com")).ok)
+        del self.fake.users["acc-maria"]["emailAddress"]
+        p = self.plan(Update("SCRUM-3", "a", assignee="maria@example.com"))
+        self.assertFalse(p.ok)
+        self.assertIn("'maria@example.com'", p.errors[0])
+
+    def test_me_is_the_authenticated_account(self):
+        p = self.plan(Update("SCRUM-3", "a", assignee="me"))
+        self.assertTrue(p.ok, p.errors)
+        self.assertEqual((p.rows[0].target_assignee_id, p.rows[0].target_assignee),
+                         ("acc-1", "Tester"))
+
+    def test_me_who_cannot_be_assigned_in_the_project_is_an_error(self):
+        self.fake.assignable["SCRUM"].remove("acc-1")
+        p = self.plan(Update("SCRUM-3", "a", assignee="Me"))
+        self.assertFalse(p.ok)
+        self.assertIn("update 1 (SCRUM-3)", p.errors[0])
+        self.assertIn("'me' (Tester)", p.errors[0])
+        self.assertIn("not assignable", p.errors[0])
+        self.assertIn("'SCRUM'", p.errors[0])
+        self.assertIsNone(p.rows[0].target_assignee_id)
+
+    def test_no_exact_match_is_an_error_listing_the_candidates_sorted(self):
+        p = self.plan(Update("SCRUM-3", "a", assignee="Mari"))
+        self.assertFalse(p.ok)
+        self.assertIn("'Mari'", p.errors[0])
+        self.assertIn("not assignable", p.errors[0])
+        self.assertIn("Maria Silva, Mario Silva", p.errors[0])
+        self.assertIsNone(p.rows[0].target_assignee_id)
+        nobody = self.plan(Update("SCRUM-3", "a", assignee="Nobody Here"))
+        self.assertIn("none", nobody.errors[0])
+
+    def test_the_candidate_list_stops_at_twenty(self):
+        for n in range(25, 0, -1):
+            self.fake.add_user(f"acc-z{n}", f"Zed {n:02}")
+        p = self.plan(Update("SCRUM-3", "a", assignee="Zed"))
+        self.assertFalse(p.ok)
+        self.assertIn("Zed 01, Zed 02", p.errors[0])
+        self.assertIn("Zed 20 (and 5 more)", p.errors[0])
+        self.assertNotIn("Zed 21", p.errors[0])
+
+    def test_a_name_two_users_share_is_ambiguous_and_names_their_account_ids(self):
+        p = self.plan(Update("SCRUM-3", "a", assignee="ana costa"))
+        self.assertFalse(p.ok)
+        self.assertIn("ambiguous", p.errors[0])
+        self.assertIn("acc-ana1", p.errors[0])
+        self.assertIn("acc-ana2", p.errors[0])
+        self.assertIsNone(p.rows[0].target_assignee_id)
+
+    def test_inactive_users_and_apps_are_never_candidates(self):
+        self.fake.add_user("acc-gone", "Rui Gomes", active=False)
+        self.fake.add_user("acc-app", "Deploy Bot", account_type="app")
+        for name in ("Rui Gomes", "Deploy Bot"):
+            p = self.plan(Update("SCRUM-3", "a", assignee=name))
+            self.assertFalse(p.ok, name)
+            self.assertIn("not assignable", p.errors[0])
+        self.assertTrue(self.plan(Update("SCRUM-3", "a", assignee="Mario Silva")).ok)
+
+    def test_an_issue_already_assigned_to_that_person_changes_nothing(self):
+        self.fake.issues["SCRUM-3"]["fields"]["assignee"] = dict(self.fake.users["acc-maria"])
+        p = self.plan(Update("SCRUM-3", "a", assignee="Maria Silva"))
+        self.assertTrue(p.ok, p.errors)
+        row = p.rows[0]
+        self.assertEqual((row.current_assignee_id, row.current_assignee),
+                         ("acc-maria", "Maria Silva"))
+        self.assertIsNone(row.target_assignee_id)
+
+    def test_no_search_when_no_row_sets_an_assignee(self):
+        p = self.plan(Update("SCRUM-3", "a", status="In Progress"), Update("SCRUM-1", "b"))
+        self.assertTrue(p.ok, p.errors)
+        self.assertEqual(self.searches(), [])
+
+    def test_no_search_for_a_row_already_applied(self):
+        self.fake.issues["SCRUM-3"]["comments"].append(
+            {"id": "1", "author": {"accountId": "acc-1"},
+             "body": with_marker_adf("earlier", "2026-10-19-jira")})
+        p = self.plan(Update("SCRUM-3", "a", assignee="Nobody Here"))
+        self.assertTrue(p.ok, p.errors)
+        self.assertEqual(self.searches(), [])
+
+    def test_one_name_is_searched_once_per_run(self):
+        self.plan(Update("SCRUM-3", "a", assignee="Maria Silva"))
+        once = len(self.searches())
+        self.fake.requests.clear()
+        p = self.plan(Update("SCRUM-3", "a", assignee="Maria Silva"),
+                      Update("SCRUM-1", "b", assignee="maria silva"))
+        self.assertTrue(p.ok, p.errors)
+        self.assertEqual(len(self.searches()), once)
+
+    def test_the_search_follows_its_pages_to_a_user_far_down(self):
+        for n in range(6):
+            self.fake.add_user(f"acc-s{n}", f"Maria Silvana {n}")
+        self.fake.add_user("acc-x", "Maria Silva Outside", projects=())
+        self.fake.users = {"acc-1": self.fake.users["acc-1"],
+                           **{k: v for k, v in self.fake.users.items()
+                              if k.startswith("acc-s") or k == "acc-x"},
+                           "acc-maria": self.fake.users["acc-maria"]}
+        p = self.plan(Update("SCRUM-3", "a", assignee="Maria Silva"))
+        self.assertTrue(p.ok, p.errors)
+        self.assertEqual(p.rows[0].target_assignee_id, "acc-maria")
+        self.assertGreater(len(self.searches()), 3)
+
+
 if __name__ == "__main__":
     unittest.main()
