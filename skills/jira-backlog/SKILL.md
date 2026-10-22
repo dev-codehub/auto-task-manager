@@ -49,6 +49,22 @@ The order is always: validate (`plan`), dry-run (`apply`), ask, and only then
    read-only: `jira-backlog plan <file>`. Fix every problem it reports before
    moving on - nothing is created yet.
 
+   A node may also carry `assignee` (optional), applied only when the issue
+   is created - an issue that already exists is skipped as it is (to
+   reassign one, use a `jira-sync` update row). Set it only when the person
+   says who: the person's display name exactly as Jira shows it (case does
+   not matter), their email if Jira shows it, or `"me"` for the account
+   running the command (also when they say "eu"/"assign them to me"). Never
+   guess an assignee, and never derive one from git authors or commit
+   history; if it is unclear to whom, ask who, or leave the key out (no
+   assignee is sent). The dry-run shows `would create ..., assignee <name>`.
+   A name that matches no user who can be assigned issues in the project is
+   an error (not assignable) listing the users the search found; a name two
+   users share is ambiguous and is an error naming both, with their
+   accountIds; an `assignee` on a node whose type's create screen has no
+   assignee field is an error too. Nothing is created while any of these
+   stands.
+
 2. **Dry-run:** `jira-backlog apply <file>`. Read the output with the person:
    what would be created, what already exists and is skipped, what links would
    be added. This is still read-only.
@@ -63,7 +79,10 @@ The order is always: validate (`plan`), dry-run (`apply`), ask, and only then
    which is a note, not a full check - do not describe it as verified. A
    warning that a parent reads back wrong means run
    `jira-backlog fix-parents <file>` next - this can happen even when creation
-   itself succeeded, and is not something to silently retry. If the run
+   itself succeeded, and is not something to silently retry. An `assignee
+   was sent as ... but reads back as ...` error means the issue was created
+   without that assignee and the run stopped there; tell the person, who can
+   assign it in Jira - a re-run skips that issue and carries on. If the run
    stopped part-way, re-run the dry-run, show it and ask again before writing;
    what already exists is skipped.
 

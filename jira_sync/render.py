@@ -86,6 +86,8 @@ def format_backlog_plan(plan) -> str:
             what += f", priority {pn.node.priority}"
         if pn.node.story_points is not None:
             what += f", story points {display(pn.node.story_points)}"
+        if pn.assignee_id is not None:
+            what += f", assignee {pn.assignee_name}"
         lines.append(f"  {pn.node.id:14} {what}")
     for pr in plan.relations:
         r = pr.relation

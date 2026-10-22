@@ -101,6 +101,16 @@ class ParseTests(unittest.TestCase):
         doc["nodes"][1]["priority"] = ""
         self.assertIn("priority", self.problems(doc))
 
+    def test_assignee_is_optional_and_kept_stripped(self):
+        doc = minimal()
+        self.assertIsNone(parse(doc).nodes[1].assignee)
+        doc["nodes"][1]["assignee"] = " Maria Silva "
+        self.assertEqual(parse(doc).nodes[1].assignee, "Maria Silva")
+        for bad in ("", "   ", 3, None, ["me"]):
+            with self.subTest(assignee=bad):
+                doc["nodes"][1]["assignee"] = bad
+                self.assertIn("'assignee'", self.problems(doc))
+
     def test_subject_must_start_with_the_node_id(self):
         doc = minimal()
         doc["nodes"][1]["subject"] = "SOMETHING-ELSE A story"

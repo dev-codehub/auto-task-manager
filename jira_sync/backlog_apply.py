@@ -151,6 +151,8 @@ def _create_fields(plan: BacklogPlan, pn: PlannedNode, keys: Dict[str, str]) -> 
     if node.story_points is not None:
         assert plan.story_points_field is not None
         fields[plan.story_points_field] = node.story_points
+    if pn.assignee_id is not None:
+        fields["assignee"] = {"accountId": pn.assignee_id}
     return fields
 
 
@@ -161,7 +163,8 @@ def _verify_created(client: Client, plan: BacklogPlan, pn: PlannedNode,
     fix-parents; the description only has to be there and not empty."""
     node = pn.node
     points = plan.story_points_field if node.story_points is not None else None
-    wanted = ("issuetype", "parent", "priority", "description") + ((points,) if points else ())
+    wanted = (("issuetype", "parent", "priority", "description") + ((points,) if points else ())
+              + (("assignee",) if "assignee" in sent else ()))
     live = client.get_issue(outcome.issue_key, wanted).get("fields") or {}
 
     issue_type = live.get("issuetype") or {}
@@ -189,6 +192,13 @@ def _verify_created(client: Client, plan: BacklogPlan, pn: PlannedNode,
             return (f"story points were sent as {display(node.story_points)} but read back as "
                     f"{have!r} - Jira accepted them without storing them ({points})")
         outcome.verified.append(f"story points {display(node.story_points)}")
+    if "assignee" in sent:
+        have = live.get("assignee") or {}
+        if have.get("accountId") != pn.assignee_id:
+            return (f"assignee was sent as '{pn.assignee_name}' but reads back as "
+                    f"'{(have.get('displayName') or '').strip() or 'nobody'}' - Jira accepted it "
+                    f"without storing it; assign it in Jira")
+        outcome.verified.append(f"assignee {pn.assignee_name}")
     if "description" in sent:
         if not _has_content(live.get("description")):
             return (f"the description was sent but reads back empty; write it with "

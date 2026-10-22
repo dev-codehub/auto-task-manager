@@ -213,6 +213,35 @@ class BacklogSkillTests(unittest.TestCase):
         for key in ("project", "nodes", "relations", "story_points", "priority"):
             self.assertIn(key, first)
 
+    def test_assignee_is_applied_only_when_the_issue_is_created(self):
+        first = step(self.NAME, 1)
+        self.assertIn("`assignee`", first)
+        self.assertIn("only when the issue is created", first)
+        self.assertIn("an issue that already exists is skipped as it is", first)
+
+    def test_assignee_is_set_only_when_the_person_says_who_never_guessed(self):
+        first = step(self.NAME, 1)
+        self.assertIn("only when the person says who", first)
+        self.assertIn("Never guess an assignee", first)
+        self.assertIn("never derive one from git authors or commit history", first)
+        self.assertIn("display name exactly as Jira shows it", first)
+        self.assertIn('`"me"`', first)
+
+    def test_assignee_errors_are_never_resolved_by_picking(self):
+        first = step(self.NAME, 1)
+        self.assertIn("not assignable", first)
+        self.assertIn("ambiguous", first)
+        self.assertIn("accountIds", first)
+        self.assertIn("create screen", first)
+        self.assertIn("Nothing is created while any of these stands", first)
+        self.assertIn("would create ..., assignee <name>", first)
+
+    def test_an_assignee_jira_dropped_on_create_is_explained_not_retried(self):
+        writing = step(self.NAME, 4)
+        self.assertIn("assignee was sent as", writing)
+        self.assertIn("was created without that assignee", writing)
+        self.assertIn("assign it in Jira", writing)
+
     def test_hash_references_name_existing_issues(self):
         first = step(self.NAME, 1)
         self.assertIn("#PROJ-123", first)

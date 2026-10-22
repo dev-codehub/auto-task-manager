@@ -8,7 +8,8 @@ from typing import Dict, List, Optional
 from redmine_sync.keys import missing_keys_problem, unknown_keys_problem
 
 RELATION_TYPES = ("relates", "duplicates", "blocks")
-_NODE_KEYS = {"id", "subject", "description", "type", "priority", "parent", "story_points"}
+_NODE_KEYS = {"id", "subject", "description", "type", "priority", "parent", "story_points",
+              "assignee"}
 _REQUIRED_NODE_KEYS = {"id", "subject", "description", "type", "parent"}
 _REL_KEYS = {"type", "from", "to"}
 # An existing issue: '#' plus its Jira key, so a node id like 'EX-01' (which
@@ -29,6 +30,9 @@ class Node:
     priority: Optional[str]
     parent: Optional[str]
     story_points: Optional[float] = None
+    # Applied only when the issue is created: a Jira user's display name, their
+    # email (when Jira shows it), or "me".
+    assignee: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -151,12 +155,17 @@ def parse_backlog_file(text: str, source: str = "<plan file>") -> BacklogFile:
         points = row.get("story_points")
         if points is not None and not (_is_number(points) and points >= 0):
             problems.append(f"{where}: 'story_points' must be a number of 0 or more")
+        assignee = row.get("assignee") if "assignee" in row else None
+        if "assignee" in row and (not isinstance(assignee, str) or not assignee.strip()):
+            problems.append(f"{where}: 'assignee' must be a non-empty name or email as Jira "
+                            f"shows it, or \"me\"")
         nodes.append(Node(id=nid, subject=subject if isinstance(subject, str) else "",
                           description=description if isinstance(description, str) else "",
                           type=issue_type if isinstance(issue_type, str) else "",
                           priority=priority if isinstance(priority, str) else None,
                           parent=parent if isinstance(parent, str) else None,
-                          story_points=float(points) if _is_number(points) else None))
+                          story_points=float(points) if _is_number(points) else None,
+                          assignee=assignee.strip() if isinstance(assignee, str) else None))
 
     known_ids = seen_ids
     for node in nodes:
