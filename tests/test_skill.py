@@ -39,6 +39,15 @@ class SkillTests(unittest.TestCase):
         self.assertIn("rather than guessing", fields)
         self.assertIn("accepts", fields)
 
+    def test_assignee_is_set_only_when_the_person_says_who(self):
+        fields = step(3)
+        self.assertIn("`assignee`", fields)
+        self.assertIn("only when the person says who", fields)
+        self.assertIn("Never guess an assignee", fields)
+        self.assertIn('"me"', fields)
+        self.assertIn("not a member", fields)
+        self.assertIn("ambiguous", fields)
+
     def test_approval_step_forbids_writing_without_a_yes(self):
         self.assertIn("Never run `--write` without this yes", step(5))
 

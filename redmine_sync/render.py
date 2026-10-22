@@ -36,6 +36,8 @@ def format_plan(plan: Plan) -> str:
             out.append(f"  done    {_pct(row.current_done)}")
         else:
             out.append(f"  done    {_pct(row.current_done)} -> {_pct(row.target_done)}")
+        if row.target_assignee_id is not None:
+            out.append(f"  assignee {row.current_assignee or '-'} -> {row.target_assignee}")
         for _, name, value in row.custom_fields:
             out.append(f"  {name} = {value}")
         lines =row.update.note.strip().splitlines()

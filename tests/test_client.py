@@ -23,6 +23,18 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(ids, expected)
         self.assertNotIn(201, ids)
 
+    def test_lists_every_membership_across_pages(self):
+        for n in range(1, 131):
+            self.fake.add_member("other", 2000 + n, f"Member {n}")
+        self.fake.add_group_member("other", 99, "Testers")
+        members = self.client.list_memberships("other")
+        self.assertEqual(len(members), 131)
+        self.assertEqual({m["user"]["id"] for m in members if "user" in m},
+                         set(range(2001, 2131)))
+        self.assertEqual([m["group"]["name"] for m in members if "group" in m], ["Testers"])
+        pages = [r for r in self.fake.requests if r == "GET /projects/other/memberships.json"]
+        self.assertEqual(len(pages), 2)
+
     def test_get_project(self):
         self.assertEqual(self.client.get_project("demo")["id"], 1)
 

@@ -64,6 +64,18 @@ update; the person approves it; only then is anything written.
      dry-run again. Ask the person for the values rather than guessing; the
      dry-run lists each field it will set, and its errors list what a field
      accepts.
+   - `assignee` (optional): set it only when the person says who should own
+     the issue - a project member's name exactly as Redmine shows it (case
+     does not matter), or `"me"` for the person running the command (also when
+     they say "eu"/"assign it to me"). Never guess an assignee, and never derive
+     one from git authors or commit history; if the person asks to reassign but
+     it is unclear to whom, ask who. Leave the key out to keep the current
+     assignee. The dry-run shows `assignee <current> -> <new>` (no line when it
+     is already that person). A name that is not a member of the project is an
+     error that lists the members; a name two members share is ambiguous and is
+     an error naming both ids; `"me"` when you are not a member is an error too.
+     Nothing is written while any of these stands - ask the person, fix the
+     file and dry-run again.
 
 4. **Dry-run:** `redmine-sync apply <file>`. If it reports errors, fix the file
    and dry-run again. Then show the person the complete output, unedited.
