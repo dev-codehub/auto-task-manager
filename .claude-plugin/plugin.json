@@ -1,7 +1,7 @@
 {
   "name": "auto-task-manager",
   "displayName": "Auto Task Manager",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Keep Redmine and Jira Cloud up to date from your coding session. At the end of a session it posts one comment per issue you worked on (with status, and % Done in Redmine or story points in Jira), and it creates features, epics, stories and tasks from a plan file, with parents and links. Always a dry run first: nothing is written until you say yes, and every write is read back to check it landed.",
   "author": {
     "name": "Leandro José"

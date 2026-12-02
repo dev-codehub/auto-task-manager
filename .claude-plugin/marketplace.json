@@ -9,7 +9,7 @@
       "name": "auto-task-manager",
       "source": "./",
       "description": "Update Redmine and Jira Cloud issues from your coding session: session-close comments and status, and backlogs created from a plan file. Dry run first, written only after you say yes, every write verified.",
-      "version": "0.5.1"
+      "version": "0.5.2"
     }
   ]
 }
