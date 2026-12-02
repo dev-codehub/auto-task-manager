@@ -3,13 +3,13 @@
   "owner": {
     "name": "Leandro José"
   },
-  "description": "Redmine and Jira Cloud task management from Claude Code.",
+  "description": "Redmine and Jira Cloud task management from your coding session.",
   "plugins": [
     {
       "name": "auto-task-manager",
       "source": "./",
-      "description": "Task management from Claude Code for Redmine and Jira Cloud: session-close updates (comment and status, plus % Done in Redmine or story points in Jira) and backlog management (create features/epics, stories and tasks, relate issues, fix parents, update descriptions) - both dry-run first, written only after explicit approval.",
-      "version": "0.5.0"
+      "description": "Update Redmine and Jira Cloud issues from your coding session: session-close comments and status, and backlogs created from a plan file. Dry run first, written only after you say yes, every write verified.",
+      "version": "0.5.1"
     }
   ]
 }

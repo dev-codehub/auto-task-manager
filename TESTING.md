@@ -122,7 +122,7 @@ Se algo não bater certo, para e diz-me.
 
 ```bash
 export PATH="$PATH:$HOME/auto-task-manager/scripts"
-jira-sync --version      # deve dizer 0.5.0
+jira-sync --version      # deve dizer 0.5.1
 ```
 
 E precisa das skills na pasta do projeto: copia ou faz um link de
