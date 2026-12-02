@@ -1,5 +1,6 @@
 {
   "name": "auto-task-manager",
+  "displayName": "Auto Task Manager",
   "version": "0.5.0",
   "description": "Task management from Claude Code for Redmine and Jira Cloud: session-close updates (comment and status, plus % Done in Redmine or story points in Jira) and backlog management (create features/epics, stories and tasks, relate issues, fix parents, update descriptions) - both dry-run first, written only after explicit approval.",
   "author": {

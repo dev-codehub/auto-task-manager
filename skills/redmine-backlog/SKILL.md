@@ -11,10 +11,14 @@ anything written.
 
 ## Before you start
 
-- The CLI is `redmine-backlog`: it must be on PATH (in Claude Code, this
-  plugin's `bin/` is added automatically while it is enabled; elsewhere,
-  this repository's `bin/` must be on PATH). If the command is not found,
-  say so and stop - see the plugin README for setup.
+- The CLI is `redmine-backlog`, a script in this plugin's `scripts/` folder. In
+  Claude Code run it as `${CLAUDE_PLUGIN_ROOT}/scripts/redmine-backlog` (the plugin's
+  folder, filled in when this skill loads; quote it, the path may contain
+  spaces); where this repository's
+  `scripts/` is on PATH (Codex, after the README's setup), plain `redmine-backlog`
+  works. Every command below is written as `redmine-backlog`: use whichever of the
+  two forms runs here. If it is not found, say so and stop - see the plugin
+  README for setup.
 - `.redmine.json` must exist in the repository (root or a parent
   directory), same file `redmine-sync` uses. If it does not, stop and tell
   the person it needs `url` and `project`; see the plugin README.
