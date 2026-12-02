@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 
 from jira_sync.apply import apply_plan
-from jira_sync.client import Client, ForbiddenError, TransportError
+from jira_sync.client import Client, ForbiddenError, RejectedError, TransportError
 from jira_sync.config import Config
 from jira_sync.plan import build_plan, has_marker
 from jira_sync.render import format_plan, format_report
@@ -196,6 +196,137 @@ class JiraApplyTests(unittest.TestCase):
         plan = self.plan(Update("SCRUM-1", "x", status="Nowhere"))
         with self.assertRaises(ValueError):
             apply_plan(self.client, plan)
+
+
+MARIA = {"accountId": "acc-maria"}
+
+
+class JiraAssigneeApplyTests(unittest.TestCase):
+    def setUp(self):
+        self.fake = demo_fake().start()
+        self.client = Client(self.fake.url, self.fake.email, self.fake.token)
+        self.config = Config(url=self.fake.url, project="SCRUM")
+        self.fake.add_user("acc-maria", "Maria Silva")
+
+    def tearDown(self):
+        self.fake.stop()
+
+    def run_apply(self, *updates):
+        plan = build_plan(self.client, self.config, UpdateFile(SESSION, list(updates)))
+        self.assertTrue(plan.ok, plan.errors)
+        return apply_plan(self.client, plan)
+
+    def writes(self):
+        return [(m, p) for m, p, _ in self.fake.writes]
+
+    def comments(self, key):
+        return self.fake.issues[key]["comments"]
+
+    def test_assignee_goes_in_the_story_points_put_before_the_comment_and_is_verified(self):
+        report = self.run_apply(Update("SCRUM-1", "n", status="In Progress", story_points=3,
+                                       assignee="maria silva"))
+        self.assertIsNone(report.error)
+        self.assertEqual(self.writes(), [("POST", "/rest/api/3/issue/SCRUM-1/transitions"),
+                                         ("PUT", "/rest/api/3/issue/SCRUM-1"),
+                                         ("POST", "/rest/api/3/issue/SCRUM-1/comment")])
+        self.assertEqual(self.fake.writes[1][2],
+                         {"fields": {POINTS: 3, "assignee": MARIA}})
+        self.assertEqual(report.outcomes[0].verified,
+                         ["status To Do -> In Progress", "story points 3",
+                          "assignee Maria Silva", "comment recorded"])
+        self.assertEqual(self.fake.issues["SCRUM-1"]["fields"]["assignee"]["accountId"],
+                         "acc-maria")
+
+    def test_assignee_alone_is_its_own_put(self):
+        report = self.run_apply(Update("SCRUM-1", "n", assignee="Maria Silva"))
+        self.assertIsNone(report.error)
+        self.assertEqual(self.fake.writes[0],
+                         ("PUT", "/rest/api/3/issue/SCRUM-1", {"fields": {"assignee": MARIA}}))
+        self.assertEqual(self.writes()[-1], ("POST", "/rest/api/3/issue/SCRUM-1/comment"))
+
+    def test_no_assignee_sent_when_the_row_has_none_or_it_is_already_that_person(self):
+        self.fake.issues["SCRUM-2"]["fields"]["assignee"] = dict(self.fake.users["acc-maria"])
+        report = self.run_apply(Update("SCRUM-1", "n"),
+                                Update("SCRUM-2", "n", assignee="Maria Silva"))
+        self.assertIsNone(report.error)
+        self.assertEqual([m for m, _ in self.writes()], ["POST", "POST"])
+        self.assertNotIn("assignee", self.fake.issues["SCRUM-1"]["fields"])
+
+    def test_an_assignee_jira_silently_ignored_is_a_failure_and_the_comment_is_not_written(self):
+        self.fake.ignored_fields = {"assignee"}
+        report = self.run_apply(Update("SCRUM-1", "n", status="In Progress",
+                                       assignee="Maria Silva"),
+                                Update("SCRUM-2", "other"))
+        self.assertIn("SCRUM-1", report.error)
+        self.assertIn("assignee was sent as 'Maria Silva' but reads back as 'nobody'",
+                      report.error)
+        self.assertIn("edit screen", report.error)
+        self.assertIn("remove `assignee` from this row", report.error)
+        self.assertIn("the comment was not written", report.error)
+        self.assertEqual(report.outcomes, [])
+        self.assertEqual(self.comments("SCRUM-1"), [])
+        self.assertEqual(self.comments("SCRUM-2"), [])
+
+    def test_an_assignee_refused_after_the_transition_says_what_landed(self):
+        self.fake.unassignable.add("acc-maria")
+        report = self.run_apply(Update("SCRUM-1", "n", status="In Progress", story_points=2,
+                                       assignee="Maria Silva"))
+        self.assertIn("status To Do -> In Progress was applied", report.error)
+        self.assertIn("story points, the assignee and the comment were not written",
+                      report.error)
+        self.assertIn("cannot be assigned issues", report.error)
+        self.assertIn("remove `assignee` from this row and re-run", report.error)
+        self.assertEqual(report.error.count("was applied"), 1)
+        self.assertNotIn("already done on this issue", report.error)
+        self.assertEqual(self.fake.issues["SCRUM-1"]["fields"]["status"], {"name": "In Progress"})
+        self.assertNotIn(POINTS, self.fake.issues["SCRUM-1"]["fields"])
+        self.assertEqual(self.comments("SCRUM-1"), [])
+
+    def test_several_things_applied_before_a_refused_edit_were_applied(self):
+        self.fake.workflow["To Do"].append(
+            {"id": "41", "name": "Close", "to": "Done", "fields": {"resolution": RESOLUTION}})
+        self.fake.unassignable.add("acc-maria")
+        report = self.run_apply(Update("SCRUM-1", "n", status="Done", assignee="Maria Silva",
+                                       transition_fields={"Resolution": "Done"}))
+        self.assertIn("status To Do -> Done; Resolution = Done were applied; "
+                      "the assignee and the comment were not written - ", report.error)
+        self.assertNotIn("was applied", report.error)
+        self.assertEqual(self.comments("SCRUM-1"), [])
+
+    def test_story_points_refused_after_the_transition_say_what_landed(self):
+        def refuses(key, fields):
+            raise RejectedError(f"Jira rejected PUT /rest/api/3/issue/{key}: "
+                                f"{POINTS}: Field cannot be set")
+
+        self.client.update_issue = refuses
+        report = self.run_apply(Update("SCRUM-1", "n", status="In Progress", story_points=3))
+        self.assertIn("status To Do -> In Progress was applied; story points and the comment "
+                      "were not written - Jira rejected PUT /rest/api/3/issue/SCRUM-1: "
+                      f"{POINTS}: Field cannot be set", report.error)
+        self.assertNotIn("assignee", report.error)
+        self.assertNotIn("already done on this issue", report.error)
+        self.assertEqual(self.fake.issues["SCRUM-1"]["fields"]["status"], {"name": "In Progress"})
+        self.assertEqual(self.comments("SCRUM-1"), [])
+
+    def test_an_assignee_refused_with_nothing_else_written_still_says_how_to_go_on(self):
+        self.fake.unassignable.add("acc-maria")
+        report = self.run_apply(Update("SCRUM-1", "n", assignee="Maria Silva"))
+        self.assertIn("cannot be assigned issues", report.error)
+        self.assertIn("remove `assignee` from this row and re-run", report.error)
+        self.assertNotIn("was applied", report.error)
+        self.assertEqual(self.comments("SCRUM-1"), [])
+
+    def test_the_dry_run_shows_the_assignee_change_only_when_there_is_one(self):
+        def text(*updates):
+            return format_plan(build_plan(self.client, self.config,
+                                          UpdateFile(SESSION, list(updates))))
+        self.assertIn("  assignee (nobody) -> Maria Silva",
+                      text(Update("SCRUM-1", "n", assignee="Maria Silva")))
+        self.fake.issues["SCRUM-1"]["fields"]["assignee"] = dict(self.fake.users["acc-1"])
+        self.assertIn("  assignee Tester -> Maria Silva",
+                      text(Update("SCRUM-1", "n", assignee="Maria Silva")))
+        self.assertNotIn("assignee", text(Update("SCRUM-1", "n", assignee="me")))
+        self.assertEqual(self.fake.writes, [])
 
 
 class JiraRenderTests(unittest.TestCase):

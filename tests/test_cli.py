@@ -66,6 +66,22 @@ class CliTests(unittest.TestCase):
         self.assertIn("dry run", out)
         self.assertEqual(self.fake.puts, [])
 
+    def test_dry_run_with_an_assignee_shows_it_and_writes_nothing(self):
+        path = self.write_updates({"issue": "EX-01.1", "note": "n", "assignee": "Maria Silva"})
+        code, out, _ = self.run_cli("apply", path)
+        self.assertEqual(code, 0, out)
+        self.assertIn("assignee - -> Maria Silva", out)
+        self.assertIn("dry run", out)
+        self.assertEqual([r for r in self.fake.requests if not r.startswith("GET ")], [])
+
+    def test_unknown_assignee_exits_1_and_lists_the_members(self):
+        path = self.write_updates({"issue": "EX-01.1", "note": "n", "assignee": "Mario"})
+        code, out, _ = self.run_cli("apply", path, "--write")
+        self.assertEqual(code, 1)
+        self.assertIn("'Mario' is not a member", out)
+        self.assertIn("Maria Silva", out)
+        self.assertEqual([r for r in self.fake.requests if not r.startswith("GET ")], [])
+
     def test_apply_write(self):
         path = self.write_updates({"issue": "EX-01.1", "note": "n", "status": "In Progress"})
         code, out, _ = self.run_cli("apply", path, "--write")

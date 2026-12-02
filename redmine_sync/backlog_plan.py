@@ -5,7 +5,7 @@ from typing import Dict, List, Optional, Tuple
 
 from .backlog_file import BacklogFile, Node, Relation
 from .client import Client, ForbiddenError, NotFoundError
-from .plan import subject_key
+from .plan import AssigneeResolver, ResolveError, subject_key
 
 
 class BacklogPlanError(Exception):
@@ -22,6 +22,10 @@ class PlannedNode:
     version_id: Optional[int] = None
     category_id: Optional[int] = None
     parent_ref: Optional[str] = None
+    # Resolved only for a node that will be created; the assignee is never
+    # changed on an issue that already exists.
+    assignee_id: Optional[int] = None
+    assignee_name: Optional[str] = None
 
 
 @dataclass
@@ -154,6 +158,8 @@ def build_backlog_plan(client: Client, file: BacklogFile) -> BacklogPlan:
     ordered_ids = [n.id for n in file.nodes if n.id in existing_ids] + [n.id for n in order_nodes]
     by_id = {n.id: n for n in file.nodes}
 
+    # Memberships are fetched only if a node to be created names an assignee.
+    assignees = AssigneeResolver(client, file.project)
     planned: List[PlannedNode] = []
     for nid in ordered_ids:
         node = by_id[nid]
@@ -183,6 +189,11 @@ def build_backlog_plan(client: Client, file: BacklogFile) -> BacklogPlan:
                                   f"in '{file.project}'")
                 else:
                     pn.category_id = categories[node.category]
+            if node.assignee is not None:
+                try:
+                    pn.assignee_id, pn.assignee_name = assignees.resolve(node.assignee)
+                except ResolveError as e:
+                    errors.append(f"node ({nid}): {e}")
         planned.append(pn)
 
     relations: List[PlannedRelation] = []

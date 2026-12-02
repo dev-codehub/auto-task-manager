@@ -146,6 +146,37 @@ class SessionCloseSkillTests(unittest.TestCase):
         for kind in ("user", "multi-select", "version"):
             self.assertIn(kind, fields)
 
+    def test_update_file_format_names_the_assignee_key(self):
+        self.assertIn("`assignee`", step(self.NAME, 3))
+
+    def test_assignee_is_set_only_when_the_person_says_who_never_guessed(self):
+        fields = step(self.NAME, 3)
+        self.assertIn("only when the person says who", fields)
+        self.assertIn("Never guess an assignee", fields)
+        self.assertIn("never derive one from git authors or commit history", fields)
+        self.assertIn("ask who", fields)
+        self.assertIn("Leave the key out to keep the current assignee", fields)
+
+    def test_assignee_value_is_an_exact_name_an_email_or_me(self):
+        fields = step(self.NAME, 3)
+        self.assertIn("display name exactly as Jira shows it", fields)
+        self.assertIn("email", fields)
+        self.assertIn('`"me"`', fields)
+
+    def test_assignee_errors_are_never_resolved_by_picking(self):
+        fields = step(self.NAME, 3)
+        self.assertIn("not assignable", fields)
+        self.assertIn("ambiguous", fields)
+        self.assertIn("accountIds", fields)
+        self.assertIn("Nothing is written while any of these stands", fields)
+        self.assertIn("assignee <current> -> <new>", fields)
+
+    def test_an_assignee_jira_drops_or_refuses_means_removing_it_from_the_row(self):
+        writing = step(self.NAME, 6)
+        self.assertIn("assignee was sent as", writing)
+        self.assertIn("edit screen", writing)
+        self.assertIn("remove `assignee` from that row", writing)
+
     def test_dry_run_is_shown_unedited(self):
         dry = step(self.NAME, 4)
         self.assertIn("jira-sync apply <file>", dry)
@@ -181,6 +212,35 @@ class BacklogSkillTests(unittest.TestCase):
         first = step(self.NAME, 1)
         for key in ("project", "nodes", "relations", "story_points", "priority"):
             self.assertIn(key, first)
+
+    def test_assignee_is_applied_only_when_the_issue_is_created(self):
+        first = step(self.NAME, 1)
+        self.assertIn("`assignee`", first)
+        self.assertIn("only when the issue is created", first)
+        self.assertIn("an issue that already exists is skipped as it is", first)
+
+    def test_assignee_is_set_only_when_the_person_says_who_never_guessed(self):
+        first = step(self.NAME, 1)
+        self.assertIn("only when the person says who", first)
+        self.assertIn("Never guess an assignee", first)
+        self.assertIn("never derive one from git authors or commit history", first)
+        self.assertIn("display name exactly as Jira shows it", first)
+        self.assertIn('`"me"`', first)
+
+    def test_assignee_errors_are_never_resolved_by_picking(self):
+        first = step(self.NAME, 1)
+        self.assertIn("not assignable", first)
+        self.assertIn("ambiguous", first)
+        self.assertIn("accountIds", first)
+        self.assertIn("create screen", first)
+        self.assertIn("Nothing is created while any of these stands", first)
+        self.assertIn("would create ..., assignee <name>", first)
+
+    def test_an_assignee_jira_dropped_on_create_is_explained_not_retried(self):
+        writing = step(self.NAME, 4)
+        self.assertIn("assignee was sent as", writing)
+        self.assertIn("was created without that assignee", writing)
+        self.assertIn("assign it in Jira", writing)
 
     def test_hash_references_name_existing_issues(self):
         first = step(self.NAME, 1)

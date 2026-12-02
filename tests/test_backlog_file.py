@@ -93,5 +93,22 @@ class ParseTests(unittest.TestCase):
         self.assertIn("estimated_hours", msg)
 
 
+class AssigneeParseTests(unittest.TestCase):
+    def test_assignee_is_optional_and_parsed(self):
+        doc = minimal()
+        self.assertIsNone(parse_backlog_file(json.dumps(doc)).nodes[0].assignee)
+        doc["nodes"][0]["assignee"] = "Maria Silva"
+        self.assertEqual(parse_backlog_file(json.dumps(doc)).nodes[0].assignee, "Maria Silva")
+
+    def test_assignee_must_be_a_non_empty_string(self):
+        for value in ("", "  ", 3, None, False):
+            doc = minimal()
+            doc["nodes"][0]["assignee"] = value
+            with self.assertRaises(BacklogFileError, msg=repr(value)) as ctx:
+                parse_backlog_file(json.dumps(doc))
+            self.assertIn("assignee", str(ctx.exception))
+            self.assertNotIn("unknown key", str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

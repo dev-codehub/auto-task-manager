@@ -3,7 +3,8 @@
 It reproduces one behaviour on purpose: Redmine answers success to a PUT and
 silently ignores a field the user may not change - a status transition the
 workflow forbids, a % Done the instance derives. Code that trusts the 2xx is
-wrong against a real instance; tests here must catch that.
+wrong against a real instance; tests here must catch that. `ignore_assignee`
+does the same to `assigned_to_id`, on create and on update.
 """
 from __future__ import annotations
 
@@ -44,6 +45,36 @@ class FakeRedmine:
         self._next_relation_id = 1
         self._put_attempts = 0
         self._server: Optional[ThreadingHTTPServer] = None
+        # Per project identifier: {"id", "user": {id, name}} or {"id", "group": {id, name}}.
+        self.memberships: Dict[str, List[dict]] = {}
+        self._next_membership_id = 1
+        self.ignore_assignee = False
+        # Members whose role is not assignable: Redmine answers 422 for them.
+        self.unassignable: Set[int] = set()
+
+    def add_member(self, project: str, uid: int, name: str) -> None:
+        self.memberships.setdefault(project, []).append(
+            {"id": self._next_membership_id, "user": {"id": uid, "name": name}})
+        self._next_membership_id += 1
+
+    def add_group_member(self, project: str, gid: int, name: str) -> None:
+        self.memberships.setdefault(project, []).append(
+            {"id": self._next_membership_id, "group": {"id": gid, "name": name}})
+        self._next_membership_id += 1
+
+    def _member_name(self, project_id: int, uid: int) -> Optional[str]:
+        ident = next(i for i, p in self.projects.items() if p["id"] == project_id)
+        for m in self.memberships.get(ident, []):
+            if (m.get("user") or {}).get("id") == uid:
+                return m["user"]["name"]
+        return None
+
+    def _assignee_problem(self, project_id: int, uid) -> Optional[str]:
+        if uid in (None, ""):
+            return None
+        if self._member_name(project_id, int(uid)) is None or int(uid) in self.unassignable:
+            return "Assignee is invalid"
+        return None
 
     def add_user(self, key: str, uid: int, login: str) -> None:
         self.users[key] = {"id": uid, "login": login}
@@ -84,6 +115,9 @@ class FakeRedmine:
         priority_ok = any(p["id"] == fields.get("priority_id") for p in self.priorities)
         if not tracker_ok or not priority_ok:
             raise ValueError("tracker or priority")
+        problem = self._assignee_problem(pid, fields.get("assigned_to_id"))
+        if problem:
+            raise _Invalid(problem)
         iid = self._next_issue_id
         self._next_issue_id += 1
         self.issues[iid] = {
@@ -93,6 +127,8 @@ class FakeRedmine:
             "done_ratio": 0, "journals": [],
             "parent_id": fields.get("parent_issue_id"),
         }
+        if fields.get("assigned_to_id") and not self.ignore_assignee:
+            self.issues[iid]["assigned_to_id"] = int(fields["assigned_to_id"])
         return self.issues[iid]
 
     @property
@@ -129,6 +165,10 @@ class FakeRedmine:
             out["parent"] = {"id": issue["parent_id"]}
         if issue.get("category") is not None:
             out["category"] = dict(issue["category"])
+        if issue.get("assigned_to_id") is not None:
+            uid = issue["assigned_to_id"]
+            out["assigned_to"] = {"id": uid,
+                                  "name": self._member_name(issue["project_id"], uid) or f"User {uid}"}
         if "description" in issue:
             out["description"] = issue["description"]
         if issue.get("custom_fields"):
@@ -156,6 +196,9 @@ class FakeRedmine:
                                       "user": {"id": user["id"], "name": user["login"]}})
         if "parent_issue_id" in fields:
             issue["parent_id"] = fields["parent_issue_id"]
+        if "assigned_to_id" in fields and not self.ignore_assignee:
+            uid = fields["assigned_to_id"]
+            issue["assigned_to_id"] = int(uid) if uid not in (None, "") else None
         if "description" in fields:
             issue["description"] = fields["description"]
         if "custom_fields" in fields:
@@ -184,7 +227,15 @@ def demo_fake(key: str = "test-key") -> FakeRedmine:
     fake.add_priority(2, "High")
     fake.add_version("demo", 1, "P1")
     fake.add_category("demo", 1, "SUPPORT")
+    fake.add_member("demo", 1, "Test User")
+    fake.add_member("demo", 5, "Maria Silva")
+    fake.add_member("demo", 6, "João Costa")
+    fake.add_group_member("demo", 50, "Developers")
     return fake
+
+
+class _Invalid(Exception):
+    pass
 
 
 _ISSUE_PATH = re.compile(r"/issues/(\d+)\.json")
@@ -246,6 +297,16 @@ def _handler_for(fake: FakeRedmine):
                 if match.group(1) not in fake.projects:
                     return self._send(404)
                 return self._send(200, {"versions": fake.versions.get(match.group(1), [])})
+            match = re.fullmatch(r"/projects/([^/]+)/memberships\.json", path)
+            if match:
+                if match.group(1) not in fake.projects:
+                    return self._send(404)
+                items = fake.memberships.get(match.group(1), [])
+                offset = int(query.get("offset", ["0"])[0])
+                limit = int(query.get("limit", ["25"])[0])
+                return self._send(200, {"memberships": items[offset:offset + limit],
+                                        "total_count": len(items),
+                                        "offset": offset, "limit": limit})
             match = re.fullmatch(r"/projects/([^/]+)/issue_categories\.json", path)
             if match:
                 if match.group(1) not in fake.projects:
@@ -308,6 +369,10 @@ def _handler_for(fake: FakeRedmine):
                 return self._send(403)
             length = int(self.headers.get("Content-Length", "0"))
             fields = json.loads(self.rfile.read(length).decode("utf-8"))["issue"]
+            if "assigned_to_id" in fields:
+                problem = fake._assignee_problem(issue["project_id"], fields["assigned_to_id"])
+                if problem:
+                    return self._send(422, {"errors": [problem]})
             fake._apply_put(issue, fields, self.user)
             fake.puts.append((issue["id"], fields))
             self._send(204)
@@ -323,6 +388,8 @@ def _handler_for(fake: FakeRedmine):
                 fields = json.loads(self.rfile.read(length).decode("utf-8"))["issue"]
                 try:
                     issue = fake._create_issue(fields)
+                except _Invalid as e:
+                    return self._send(422, {"errors": [str(e)]})
                 except (KeyError, ValueError):
                     return self._send(422, {"errors": ["invalid project, tracker or priority"]})
                 return self._send(201, {"issue": fake._issue_json(issue, set())})

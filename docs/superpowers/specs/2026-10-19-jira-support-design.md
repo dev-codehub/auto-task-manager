@@ -3,7 +3,7 @@
 Status: approved by the requester on 2026-10-19. Written 2026-10-19.
 
 A Jira Cloud test site exists for end-to-end verification
-(`https://lj-test-jira.atlassian.net`, project `SCRUM`, story points field
+(`https://<test-site>.atlassian.net`, project `SCRUM`, story points field
 `customfield_10016`). The requester owns it and the credentials; the builder
 never reads them. Live checks run only when the requester says so.
 

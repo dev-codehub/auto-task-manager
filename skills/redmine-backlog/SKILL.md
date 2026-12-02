@@ -33,6 +33,20 @@ anything written.
    `redmine-backlog plan <file>`. Fix every problem it reports before
    moving on — nothing is created yet.
 
+   A node may also carry `assignee` (optional), applied
+   only when the issue is created - an issue that already exists is skipped
+   as it is (to reassign one, use a `redmine-sync` update row). Set it
+   only when the person says who: a project member's name exactly as Redmine
+   shows it (case does not matter), or `"me"` for the person running the
+   command (also when they say "eu"/"assign them to me").
+   Never guess an assignee, and never derive one from git authors or commit
+   history; if it is unclear to whom, ask who, or leave the key out (no
+   assignee is sent). The dry-run shows
+   `would create ..., assignee <name>`. A name that is not a member of the
+   project is an error that lists the members; a name two members share is
+   ambiguous and is an error naming both ids; `"me"` when you are not a
+   member is an error too. Nothing is created while any of these stands.
+
 2. **Dry-run:** `redmine-backlog apply <file>`. Read the output with the
    person: what would be created, what already exists and is skipped,
    what relations would be added. This is still read-only.
@@ -46,6 +60,10 @@ anything written.
    unedited. A `parent was not set on creation` warning means run
    `redmine-backlog fix-parents <file>` next — this can happen even when
    creation itself succeeded, and is not something to silently retry.
+   An `assignee was sent as ... but reads back as ...` error means the
+   issue was created without that assignee and the run stopped there; tell
+   the person, who can assign it in Redmine. A re-run skips that issue and
+   carries on with the rest.
 
 5. **Offer to commit the plan file** on its own, so the repository
    records what was asked for. Commit it only if the person agrees.

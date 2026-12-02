@@ -57,6 +57,26 @@ class JiraCliTests(unittest.TestCase):
         self.assertIn("dry run - nothing written", out)
         self.assertEqual(self.fake.writes, [])
 
+    def test_assignee_dry_run_shows_the_change_and_writes_nothing(self):
+        self.fake.add_user("acc-maria", "Maria Silva")
+        path = self.write_updates({"issue": "SCRUM-1", "note": "n", "assignee": "Maria Silva"})
+        code, out, err = self.run_cli("apply", path)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("assignee (nobody) -> Maria Silva", out)
+        self.assertIn("dry run - nothing written", out)
+        self.assertEqual(self.fake.writes, [])
+
+    def test_an_ambiguous_assignee_exits_1_and_writes_nothing(self):
+        self.fake.add_user("acc-ana1", "Ana Costa")
+        self.fake.add_user("acc-ana2", "Ana Costa")
+        path = self.write_updates({"issue": "SCRUM-1", "note": "n", "assignee": "Ana Costa"})
+        code, out, _ = self.run_cli("apply", path, "--write")
+        self.assertEqual(code, 1)
+        self.assertIn("ambiguous", out)
+        self.assertIn("acc-ana1", out)
+        self.assertIn("nothing will be written", out)
+        self.assertEqual(self.fake.writes, [])
+
     def test_apply_write_exits_0(self):
         path = self.write_updates({"issue": "SCRUM-1", "note": "n", "status": "In Progress"})
         code, out, _ = self.run_cli("apply", path, "--write")

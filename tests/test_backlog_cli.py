@@ -66,6 +66,25 @@ class BacklogCliTests(unittest.TestCase):
         self.assertIn("would create", out)
         self.assertEqual(len(self.fake.issues), 4)
 
+    def test_apply_dry_run_with_an_assignee_shows_it_and_writes_nothing(self):
+        d = self._doc()
+        d["nodes"][0]["assignee"] = "me"
+        path = self._write_plan(d)
+        code, out, _ = self._run(["apply", path])
+        self.assertEqual(code, 0, out)
+        self.assertIn("would create, assignee Test User", out)
+        self.assertEqual([r for r in self.fake.requests if not r.startswith("GET ")], [])
+        self.assertEqual(len(self.fake.issues), 4)
+
+    def test_apply_with_an_unknown_assignee_exits_1_and_writes_nothing(self):
+        d = self._doc()
+        d["nodes"][0]["assignee"] = "Mario"
+        path = self._write_plan(d)
+        code, out, _ = self._run(["apply", path, "--write"])
+        self.assertEqual(code, 1)
+        self.assertIn("'Mario' is not a member", out)
+        self.assertEqual([r for r in self.fake.requests if not r.startswith("GET ")], [])
+
     def test_apply_with_write_creates(self):
         path = self._write_plan(self._doc())
         code, out, _ = self._run(["apply", path, "--write"])

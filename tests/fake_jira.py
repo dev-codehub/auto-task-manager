@@ -12,6 +12,15 @@ It reproduces, on purpose, the ways a real site disagrees with a naive client:
 * ``forbidden``: issue keys where every write (edit, comment, transition)
   answers 403.
 * ``answer_html`` (a login page where JSON should be) and ``redirect_to``.
+* ``GET /user/assignable/search`` works the way Atlassian documents it: it
+  takes the ``startAt``/``maxResults`` window (``maxResults`` defaults to 50)
+  of the users the ``query`` matches and only then drops those not assignable
+  in the project, so a page can be short, or empty, while more users follow.
+  It returns apps and inactive users too; a client must skip them itself.
+  To exercise paging with few users, a test asks for a small window
+  (``Client.assignable_page_size``) rather than the fake shrinking it.
+* ``unassignable``: account ids the search lists, but whose assignment Jira
+  refuses with a 400 on the write (a permission lost since the dry-run).
 * ``omit_keys``: top-level keys left out of every JSON object answered (a
   paged answer without its items key, for example).
 
@@ -20,8 +29,9 @@ It answers 400 to payload shapes real Jira rejects: a comment that is not
 or with a field that is not on the transition's screen, a create or an edit
 without ``{"fields": {...}}``, a create with a field that is not on that
 type's create screen, a description that is not an ADF doc, a parent or
-priority that is not an object naming one (a parent must also exist), a
-non-number for a field whose schema is number, and an issue link whose
+priority that is not an object naming one (a parent must also exist), an
+assignee that is not ``{"accountId": ...}`` or names a user who cannot be
+assigned in that project, a non-number for a field whose schema is number, and an issue link whose
 ``type``, ``inwardIssue`` or ``outwardIssue`` is not ``{"name"}`` /
 ``{"key"}``.
 
@@ -60,6 +70,12 @@ class FakeJira:
         self.workflow: Dict[str, List[dict]] = {}
         self.link_types: List[dict] = []
         self.fields: List[dict] = []
+        # accountId -> the user as Jira answers it; emailAddress is left out
+        # when the user hides it.
+        self.users: Dict[str, dict] = {}
+        # project key -> account ids assignable to its issues, in search order.
+        self.assignable: Dict[str, List[str]] = {}
+        self.unassignable: Set[str] = set()
         self.ignored_fields: Set[str] = set()
         self.forbidden: Set[str] = set()
         self.stuck: Set[str] = set()
@@ -70,6 +86,8 @@ class FakeJira:
         self.requests: List[str] = []
         self.writes: List[Tuple[str, str, dict]] = []
         self.queries: List[str] = []
+        # The query strings exactly as they arrived, still URL-encoded.
+        self.raw_queries: List[str] = []
         self.last_authorization: Optional[str] = None
         self._next_issue_id = 10000
         self._next_number: Dict[str, int] = {}
@@ -86,6 +104,17 @@ class FakeJira:
                        hierarchy_level: int = 0) -> None:
         self.issue_types.append({"id": tid, "name": name, "subtask": subtask,
                                  "hierarchyLevel": hierarchy_level})
+
+    def add_user(self, account_id: str, name: str, email: Optional[str] = None,
+                 account_type: str = "atlassian", active: bool = True,
+                 projects: Tuple[str, ...] = ("SCRUM",)) -> None:
+        user = {"accountId": account_id, "displayName": name,
+                "accountType": account_type, "active": active}
+        if email is not None:
+            user["emailAddress"] = email
+        self.users[account_id] = user
+        for key in projects:
+            self.assignable.setdefault(key, []).append(account_id)
 
     def add_issue(self, summary: str, project: str = "SCRUM", type_name: str = "Task",
                   status: Optional[str] = None, extra: Optional[dict] = None) -> str:
@@ -133,6 +162,9 @@ class FakeJira:
                 # Read back the way Jira answers: the parent's id and key.
                 parent = self._find_issue(value)
                 value = {"id": parent["id"], "key": parent["key"]}
+            if name == "assignee" and isinstance(value, dict):
+                # Read back as the whole user, like Jira.
+                value = dict(self.users[value["accountId"]])
             target[name] = value
 
     def _find_issue(self, ref: dict) -> Optional[dict]:
@@ -187,6 +219,7 @@ class FakeJira:
             return None, {"errorMessages": [],
                           "errors": {"summary": "You must specify a summary of the issue."}}
         errors = self._shape_errors(fields)
+        errors.update(self._assignee_errors(key, fields))
         screen = self.create_fields.get(issue_type["id"])
         if screen is not None:
             # parent is treated as always settable on create; a site that drops
@@ -223,13 +256,45 @@ class FakeJira:
             priority = fields["priority"]
             if not isinstance(priority, dict) or not (priority.get("name") or priority.get("id")):
                 errors["priority"] = "Specify the priority as an object with 'name' or 'id'."
+        if fields.get("assignee") is not None:
+            assignee = fields["assignee"]
+            if not isinstance(assignee, dict) or not isinstance(assignee.get("accountId"), str):
+                errors["assignee"] = "Specify the assignee as an object with 'accountId'."
         return errors
+
+    def _assignee_errors(self, project: str, fields: dict) -> dict:
+        assignee = fields.get("assignee")
+        if not isinstance(assignee, dict) or not isinstance(assignee.get("accountId"), str):
+            return {}
+        account_id = assignee["accountId"]
+        if (account_id in self.unassignable or account_id not in self.users
+                or account_id not in self.assignable.get(project, [])):
+            return {"assignee": f"User '{account_id}' cannot be assigned issues."}
+        return {}
+
+    def _assignable_search(self, query: dict) -> Tuple[int, object]:
+        project = (query.get("project") or [""])[0]
+        text = (query.get("query") or [None])[0]
+        if not project or text is None:
+            return 400, {"errorMessages": ["The project and a query are required."], "errors": {}}
+        key = next((k for k, p in self.projects.items() if project in (k, p["id"])), None)
+        if key is None:
+            return 404, {"errorMessages": ["No project could be found."], "errors": {}}
+        wanted = text.casefold()
+        matched = [u for u in self.users.values()
+                   if wanted in u["displayName"].casefold()
+                   or wanted in u.get("emailAddress", "").casefold()]
+        start = int(query.get("startAt", ["0"])[0])
+        size = int(query.get("maxResults", ["50"])[0])
+        allowed = self.assignable.get(key, [])
+        return 200, [dict(u) for u in matched[start:start + size] if u["accountId"] in allowed]
 
     def _edit(self, issue: dict, body: dict) -> Optional[dict]:
         fields = body.get("fields")
         if not isinstance(fields, dict):
             return {"errorMessages": ['The request must be {"fields": {...}}.'], "errors": {}}
         errors = self._shape_errors(fields)
+        errors.update(self._assignee_errors(issue["fields"]["project"]["key"], fields))
         if errors:
             return {"errorMessages": [], "errors": errors}
         self._store(issue["fields"], fields)
@@ -332,6 +397,7 @@ def demo_fake(email: str = "tester@example.com", token: str = "test-token") -> F
             {"fieldId": "description", "key": "description", "name": "Description",
              "required": False, "operations": ["set"], "hasDefaultValue": False},
         ]
+    fake.add_user("acc-1", "Tester", email=email)
     fake.add_issue("Epic one", type_name="Epic")
     fake.add_issue("Story one", type_name="Story")
     fake.add_issue("Task one", type_name="Task")
@@ -379,6 +445,7 @@ def _handler_for(fake: FakeJira):
             path = urlparse(self.path).path
             fake.requests.append(f"{method} {path}")
             fake.queries.append(unquote(urlparse(self.path).query))
+            fake.raw_queries.append(urlparse(self.path).query)
             if write:
                 fake.writes.append((method, path, body if body is not None else {}))
             if fake.redirect_to:
@@ -424,8 +491,12 @@ def _handler_for(fake: FakeJira):
             query = parse_qs(parsed.query)
             path = parsed.path
             if path == f"{API}/myself":
+                me = fake.users.get(fake.account_id, {})
                 return self._send(200, {"accountId": fake.account_id,
-                                        "emailAddress": fake.email, "displayName": "Tester"})
+                                        "emailAddress": fake.email,
+                                        "displayName": me.get("displayName", "Tester")})
+            if path == f"{API}/user/assignable/search":
+                return self._send(*fake._assignable_search(query))
             if path == f"{API}/field":
                 return self._send(200, fake.fields)  # a bare list, like the real one
             if path == f"{API}/issueLinkType":

@@ -309,6 +309,61 @@ class BacklogApplyTests(Base):
         self.assertIn("ST-01 blocks #SCRUM-3", text)
 
 
+class BacklogAssigneeTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.fake.add_user("acc-maria", "Maria Silva")
+        self.fake.create_fields["10002"].append(screen_field("assignee", "Assignee"))
+
+    def test_assignee_is_sent_on_create_and_read_back(self):
+        report = self.apply(doc([node("ST-01", "Story", assignee="Maria Silva"),
+                                 node("ST-02", "Story")]))
+        self.assertIsNone(report.error)
+        creates = self.creates()
+        self.assertEqual(creates[0]["fields"]["assignee"], {"accountId": "acc-maria"})
+        self.assertNotIn("assignee", creates[1]["fields"])
+        self.assertIn("assignee Maria Silva", report.nodes[0].verified)
+        self.assertEqual(self.fake.issues["SCRUM-4"]["fields"]["assignee"]["accountId"],
+                         "acc-maria")
+        self.assertIn("ok: assignee Maria Silva", format_backlog_report(report))
+
+    def test_dry_run_shows_the_assignee_and_writes_nothing(self):
+        plan = self.plan(doc([node("ST-01", "Story", assignee="Maria Silva")]))
+        text = format_backlog_plan(plan)
+        self.assertIn("would create Story, assignee Maria Silva", text)
+        report = apply_backlog_plan(self.client, plan, write=False)
+        self.assertEqual([o.result for o in report.nodes], ["would create"])
+        self.assertEqual(self.fake.writes, [])
+
+    def test_an_assignee_jira_silently_ignored_stops_the_run_saying_the_issue_was_created(self):
+        self.fake.ignored_fields = {"assignee"}
+        d = doc([node("ST-01", "Story", assignee="Maria Silva"), node("ST-02", "Story")])
+        report = self.apply(d)
+        self.assertIn("ST-01 (SCRUM-4)", report.error)
+        self.assertIn("assignee was sent as 'Maria Silva' but reads back as 'nobody'",
+                      report.error)
+        self.assertIn("the issue was created, so a re-run skips it", report.error)
+        self.assertIn("assign it in Jira", report.error)
+        self.assertEqual([(o.node_id, o.result) for o in report.nodes], [("ST-01", "created")])
+        self.assertEqual(len(self.creates()), 1)
+
+        self.fake.ignored_fields = set()
+        again = self.apply(d)
+        self.assertIsNone(again.error)
+        self.assertEqual([(o.node_id, o.result) for o in again.nodes],
+                         [("ST-01", "skipped"), ("ST-02", "created")])
+        self.assertEqual(len(self.creates()), 2)
+        self.assertNotIn("assignee", self.fake.issues["SCRUM-4"]["fields"])
+
+    def test_a_create_refused_for_its_assignee_names_the_node(self):
+        self.fake.unassignable.add("acc-maria")
+        plan = self.plan(doc([node("ST-01", "Story", assignee="Maria Silva")]))
+        report = apply_backlog_plan(self.client, plan, write=True)
+        self.assertIn("ST-01", report.error)
+        self.assertIn("cannot be assigned issues", report.error)
+        self.assertEqual(report.nodes, [])
+
+
 class FixParentsTests(Base):
     def setUp(self):
         super().setUp()

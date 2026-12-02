@@ -170,5 +170,76 @@ class RequiredFieldsOnCloseApplyTests(unittest.TestCase):
         self.assertIn("Reviewed", report.error)
 
 
+class AssigneeApplyTests(unittest.TestCase):
+    def setUp(self):
+        self.fake = demo_fake().start()
+        self.client = Client(self.fake.url, self.fake.key)
+        self.config = Config(url=self.fake.url, project="demo")
+
+    def tearDown(self):
+        self.fake.stop()
+
+    def run_apply(self, *updates):
+        plan = build_plan(self.client, self.config, UpdateFile("s1", list(updates)))
+        self.assertTrue(plan.ok, plan.errors)
+        return apply_plan(self.client, plan)
+
+    def test_assignee_goes_on_the_comment_put_and_is_verified(self):
+        report = self.run_apply(Update("EX-01.1", "handing over", status="In Progress",
+                                       assignee="Maria Silva"))
+        self.assertIsNone(report.error)
+        self.assertEqual(self.fake.issues[101]["assigned_to_id"], 5)
+        status_put, comment_put = [f for _, f in self.fake.puts]
+        self.assertNotIn("assigned_to_id", status_put)
+        self.assertEqual(comment_put["assigned_to_id"], 5)
+        self.assertIn("notes", comment_put)
+        self.assertIn("assignee Maria Silva", report.outcomes[0].verified)
+
+    def test_unchanged_assignee_is_not_sent(self):
+        self.fake.issues[101]["assigned_to_id"] = 5
+        report = self.run_apply(Update("EX-01.1", "note", assignee="Maria Silva"))
+        self.assertIsNone(report.error)
+        self.assertEqual([f for _, f in self.fake.puts if "assigned_to_id" in f], [])
+
+    def test_a_row_without_assignee_sends_no_assignment(self):
+        self.fake.issues[101]["assigned_to_id"] = 6
+        self.run_apply(Update("EX-01.1", "note"))
+        self.assertEqual([f for _, f in self.fake.puts if "assigned_to_id" in f], [])
+        self.assertEqual(self.fake.issues[101]["assigned_to_id"], 6)
+
+    def test_silently_ignored_assignee_is_a_failure(self):
+        self.fake.ignore_assignee = True
+        report = self.run_apply(Update("EX-01.1", "handing over", assignee="me"),
+                                Update("EX-01.2", "other"))
+        self.assertIsNotNone(report.error)
+        self.assertIn("#101", report.error)
+        self.assertIn("assignee", report.error)
+        self.assertIn("Test User", report.error)
+        self.assertNotIn(102, [iid for iid, _ in self.fake.puts])
+
+    def test_redmine_rejecting_the_assignee_is_reported(self):
+        self.fake.unassignable.add(5)
+        report = self.run_apply(Update("EX-01.1", "handing over", assignee="Maria Silva"))
+        self.assertIn("Assignee is invalid", report.error)
+        self.assertEqual(self.fake.issues[101]["journals"], [])
+
+    def test_comment_put_refused_after_the_status_landed_says_what_was_written(self):
+        self.fake.unassignable.add(5)
+        report = self.run_apply(Update("EX-01.1", "handing over", status="In Progress",
+                                       done_ratio=50, assignee="Maria Silva"))
+        self.assertEqual(self.fake.issues[101]["status_id"], 2)  # the status PUT landed
+        self.assertEqual(self.fake.issues[101]["journals"], [])
+        self.assertIn("status New -> In Progress was applied", report.error)
+        self.assertIn("the comment, % Done and assignee were not written", report.error)
+        self.assertIn("Assignee is invalid", report.error)
+        self.assertIn("remove `assignee` from this row and re-run", report.error)
+
+    def test_comment_put_refused_with_nothing_written_before_keeps_the_plain_error(self):
+        self.fake.unassignable.add(5)
+        report = self.run_apply(Update("EX-01.1", "handing over", assignee="Maria Silva"))
+        self.assertIn("Assignee is invalid", report.error)
+        self.assertNotIn("was applied", report.error)
+
+
 if __name__ == "__main__":
     unittest.main()

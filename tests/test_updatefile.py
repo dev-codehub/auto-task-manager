@@ -107,6 +107,19 @@ class UpdateFileTests(unittest.TestCase):
             self.assertIn("custom_fields", str(cm.exception))
             self.assertNotIn("unknown key", str(cm.exception))
 
+    def test_assignee_parses_and_defaults_to_none(self):
+        uf = parse_update_file(doc({"issue": "EX-01.1", "note": "n", "assignee": "Maria Silva"},
+                                   {"issue": "EX-01.2", "note": "n", "assignee": "me"},
+                                   {"issue": "EX-02", "note": "n"}))
+        self.assertEqual([u.assignee for u in uf.updates], ["Maria Silva", "me", None])
+
+    def test_assignee_must_be_a_non_empty_string(self):
+        for value in ("", "   ", 5, None, ["Maria"], True):
+            with self.assertRaises(UpdateFileError, msg=repr(value)) as cm:
+                parse_update_file(doc({"issue": "EX-01.1", "note": "n", "assignee": value}))
+            self.assertIn("assignee", str(cm.exception))
+            self.assertNotIn("unknown key", str(cm.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

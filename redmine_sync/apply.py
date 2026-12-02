@@ -81,12 +81,46 @@ def _apply_row(client: Client, session: str, user_id: int, row: Row) -> Outcome:
         fields["done_ratio"] = row.target_done
     if custom_fields_pending:
         fields["custom_fields"] = [{"id": i, "value": v} for i, _, v in custom_fields_pending]
-    issue = client.write_and_reread(row.issue_id, fields)
+    assignee_id = row.target_assignee_id
+    if assignee_id is not None and (issue.get("assigned_to") or {}).get("id") == assignee_id:
+        assignee_id = None  # assigned since the dry-run; nothing to send
+    if assignee_id is not None:
+        fields["assigned_to_id"] = assignee_id
+    try:
+        issue = client.write_and_reread(row.issue_id, fields)
+    except RedmineError as e:
+        if not verified:
+            raise
+        # The status PUT already landed: a bare "rejected" would hide that, and
+        # a re-run skips the status (already at target) and fails the same way.
+        unwritten = ["the comment"]
+        if "done_ratio" in fields:
+            unwritten.append("% Done")
+        if "custom_fields" in fields:
+            unwritten.append("custom fields")
+        if "assigned_to_id" in fields:
+            unwritten.append("assignee")
+        listed = (unwritten[0] if len(unwritten) == 1
+                  else ", ".join(unwritten[:-1]) + " and " + unwritten[-1])
+        hint = ("; if it refused the assignee, remove `assignee` from this row and re-run"
+                if "assigned_to_id" in fields else "")
+        raise ApplyError(f"{'; '.join(verified)} was applied; {listed} "
+                         f"{'was' if len(unwritten) == 1 else 'were'} not written - "
+                         f"Redmine refused: {e}{hint}") from None
     if not has_marker(issue.get("journals"), session, user_id):
         raise ApplyError("the comment was sent but is not on the issue")
     verified.append("comment recorded")
     if custom_fields_pending:
         _verify_custom_fields(issue, custom_fields_pending, verified)
+    if assignee_id is not None:
+        have = issue.get("assigned_to") or {}
+        if have.get("id") != assignee_id:
+            raise ApplyError(
+                f"assignee was sent as '{row.target_assignee}' but reads back as "
+                f"'{have.get('name') or 'nobody'}' - Redmine ignored it (your role may not be "
+                f"allowed to assign issues); the comment was recorded, so a re-run skips "
+                f"this issue")
+        verified.append(f"assignee {row.target_assignee}")
     if row.target_done is not None:
         if issue.get("done_ratio") == row.target_done:
             verified.append(f"% Done {row.target_done}")

@@ -33,6 +33,9 @@ def format_plan(plan: Plan) -> str:
                 out.append(f"  {name} = {display(sent)}")
             if row.story_points_target is not None:
                 out.append(f"  story points -> {display(row.story_points_target)}")
+            if row.target_assignee_id is not None:
+                out.append(f"  assignee {row.current_assignee or '(nobody)'} -> "
+                           f"{row.target_assignee}")
             lines = row.update.note.strip().splitlines()
             for line in lines[:3]:
                 out.append(f"  | {line}")
@@ -83,6 +86,8 @@ def format_backlog_plan(plan) -> str:
             what += f", priority {pn.node.priority}"
         if pn.node.story_points is not None:
             what += f", story points {display(pn.node.story_points)}"
+        if pn.assignee_id is not None:
+            what += f", assignee {pn.assignee_name}"
         lines.append(f"  {pn.node.id:14} {what}")
     for pr in plan.relations:
         r = pr.relation

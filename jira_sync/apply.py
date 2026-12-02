@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from .client import Client, JiraError, TransportError
 from .plan import Plan, Row, has_marker, with_marker_adf
@@ -13,6 +13,10 @@ class ApplyError(Exception):
 
 class _CommentUncertain(Exception):
     """add_comment failed in a way that does not say whether Jira stored it."""
+
+
+class _AlreadyStated(ApplyError):
+    """An error whose message already says what landed and what did not."""
 
 
 @dataclass
@@ -75,6 +79,8 @@ def _apply_row(client: Client, plan: Plan, row: Row) -> Outcome:
     verified: List[str] = []
     try:
         _write_row(client, plan, row, verified)
+    except _AlreadyStated as e:
+        raise ApplyError(str(e)) from None
     except _CommentUncertain as e:
         done = f"already done on this issue: {', '.join(verified)}; " if verified else ""
         raise ApplyError(f"{e} ({done}the comment may not have been written - a re-run checks "
@@ -88,23 +94,14 @@ def _apply_row(client: Client, plan: Plan, row: Row) -> Outcome:
 
 
 def _write_row(client: Client, plan: Plan, row: Row, verified: List[str]) -> None:
-    """Transition, then story points, then the comment. The comment carries the
-    marker that makes a re-run skip the row, so it goes last: a row that stops
-    part-way is picked up again by the next run."""
+    """Transition, then story points and assignee (one edit), then the comment.
+    The comment carries the marker that makes a re-run skip the row, so it
+    goes last: a row that stops part-way is picked up again by the next run."""
     key = row.update.issue
     if row.transition_id is not None:
         _transition(client, row, verified)
-    if row.story_points_target is not None:
-        assert plan.story_points_field is not None
-        target = row.story_points_target
-        issue = client.write_and_reread(key, {plan.story_points_field: target})
-        live = (issue.get("fields") or {}).get(plan.story_points_field)
-        if not _reads_back_as(target, live):
-            raise ApplyError(
-                f"story points were sent as {display(target)} but read back as {live!r} - "
-                f"Jira accepted the edit without storing it; the story points field "
-                f"({plan.story_points_field}) is probably not on this issue's edit screen")
-        verified.append(f"story points {display(target)}")
+    if row.story_points_target is not None or row.target_assignee_id is not None:
+        _edit(client, plan, row, verified)
     try:
         client.add_comment(key, with_marker_adf(row.update.note, plan.session))
     except TransportError as e:
@@ -113,6 +110,70 @@ def _write_row(client: Client, plan: Plan, row: Row, verified: List[str]) -> Non
     if not has_marker(client.list_comments(key), plan.session, plan.account_id):
         raise ApplyError("the comment was sent but is not on the issue")
     verified.append("comment recorded")
+
+
+def _edit(client: Client, plan: Plan, row: Row, verified: List[str]) -> None:
+    """Story points and the assignee go in one PUT, each verified on the
+    read-back: Jira answers success to an edit and drops a field that is not on
+    the issue's edit screen."""
+    key = row.update.issue
+    fields: Dict[str, Any] = {}
+    if row.story_points_target is not None:
+        assert plan.story_points_field is not None
+        fields[plan.story_points_field] = row.story_points_target
+    if row.target_assignee_id is not None:
+        fields["assignee"] = {"accountId": row.target_assignee_id}
+    try:
+        client.update_issue(key, fields)
+    except TransportError:
+        raise  # a lost answer: the edit may have landed, so claim nothing
+    except JiraError as e:
+        _refused(e, fields, row, verified)
+    live = client.get_issue(key).get("fields") or {}
+    problems: List[str] = []
+    if row.story_points_target is not None:
+        target, have = row.story_points_target, live.get(plan.story_points_field)
+        if _reads_back_as(target, have):
+            verified.append(f"story points {display(target)}")
+        else:
+            problems.append(
+                f"story points were sent as {display(target)} but read back as {have!r} - "
+                f"Jira accepted the edit without storing it; the story points field "
+                f"({plan.story_points_field}) is probably not on this issue's edit screen")
+    if row.target_assignee_id is not None:
+        have = live.get("assignee") or {}
+        if have.get("accountId") == row.target_assignee_id:
+            verified.append(f"assignee {row.target_assignee}")
+        else:
+            problems.append(
+                f"assignee was sent as '{row.target_assignee}' but reads back as "
+                f"'{(have.get('displayName') or '').strip() or 'nobody'}' - Jira accepted the "
+                f"edit without storing it; the assignee field is probably not on this issue's "
+                f"edit screen - remove `assignee` from this row, or assign the issue in Jira")
+    if problems:
+        raise ApplyError("; ".join(problems))
+
+
+def _refused(error: JiraError, fields: Dict[str, Any], row: Row, verified: List[str]) -> None:
+    """Jira refused the edit. When the transition already landed a bare
+    "rejected" would hide that, and a re-run skips the transition (the status
+    is already there) and fails the same way: say what was and was not done."""
+    hint = ("; if it refused the assignee, remove `assignee` from this row and re-run"
+            if "assignee" in fields else "")
+    if not verified:
+        raise ApplyError(f"{error}{hint}")
+    unwritten = []
+    if row.story_points_target is not None:
+        unwritten.append("story points")
+    if "assignee" in fields:
+        unwritten.append("the assignee")
+    unwritten.append("the comment")
+    listed = (unwritten[0] if len(unwritten) == 1
+              else ", ".join(unwritten[:-1]) + " and " + unwritten[-1])
+    raise _AlreadyStated(f"{'; '.join(verified)} "
+                         f"{'was' if len(verified) == 1 else 'were'} applied; {listed} "
+                         f"{'was' if len(unwritten) == 1 else 'were'} not written - "
+                         f"{error}{hint}")
 
 
 def _transition(client: Client, row: Row, verified: List[str]) -> None:

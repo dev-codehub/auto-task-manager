@@ -79,6 +79,31 @@ class JiraBacklogCliTests(unittest.TestCase):
         self.assertIn("dry run - nothing written", out)
         self.assertEqual(self.fake.writes, [])
 
+    def test_assignee_dry_runs_show_it_and_write_nothing(self):
+        self.fake.add_user("acc-maria", "Maria Silva")
+        self.fake.create_fields["10002"].append(
+            {"fieldId": "assignee", "key": "assignee", "name": "Assignee", "required": False,
+             "operations": ["set"], "hasDefaultValue": False})
+        d = self.doc()
+        d["nodes"][1]["assignee"] = "Maria Silva"
+        path = self.write_plan(d)
+        for argv in (("plan", path), ("apply", path)):
+            code, out, err = self.run_cli(*argv)
+            self.assertEqual(code, 0, out + err)
+            self.assertIn("would create Story (parent EP-01), assignee Maria Silva", out)
+        self.assertEqual(self.fake.writes, [])
+
+    def test_an_assignee_that_matches_nobody_exits_1_and_writes_nothing(self):
+        self.fake.create_fields["10002"].append(
+            {"fieldId": "assignee", "key": "assignee", "name": "Assignee", "required": False,
+             "operations": ["set"], "hasDefaultValue": False})
+        d = self.doc()
+        d["nodes"][1]["assignee"] = "Nobody Here"
+        code, out, _ = self.run_cli("apply", self.write_plan(d), "--write")
+        self.assertEqual(code, 1)
+        self.assertIn("node (ST-01): assignee 'Nobody Here' is not assignable", out)
+        self.assertEqual(self.fake.writes, [])
+
     def test_apply_write_creates_and_exits_0_with_a_path_relative_to_cwd(self):
         self.write_plan(self.doc())
         code, out, err = self.run_cli("apply", "plan.json", "--write")

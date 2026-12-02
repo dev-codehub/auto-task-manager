@@ -8,7 +8,7 @@ from typing import Dict, List, Optional
 from .keys import unknown_keys_problem
 
 _SESSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-_ROW_KEYS = {"issue", "note", "done_ratio", "status", "custom_fields"}
+_ROW_KEYS = {"issue", "note", "done_ratio", "status", "custom_fields", "assignee"}
 
 
 class UpdateFileError(Exception):
@@ -25,6 +25,9 @@ class Update:
     # name - this file knows nothing about which fields the instance requires or
     # what values it accepts. plan.py cross-checks both against the live config.
     custom_fields: Dict[str, str] = field(default_factory=dict)
+    # A project member's name as Redmine shows it, or "me"; None leaves the
+    # assignment alone. plan.py resolves it against the project's members.
+    assignee: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -88,11 +91,15 @@ def parse_update_file(text: str, source: str = "<update file>") -> UpdateFile:
                 problems.append(f"{where}: 'custom_fields' must be an object of "
                                 f"non-empty string values, keyed by non-empty strings")
                 custom_fields = {}
+        assignee = row.get("assignee") if "assignee" in row else None
+        if "assignee" in row and (not isinstance(assignee, str) or not assignee.strip()):
+            problems.append(f"{where}: 'assignee' must be a non-empty member name, or \"me\"")
         updates.append(Update(issue=issue if isinstance(issue, str) else "",
                               note=note if isinstance(note, str) else "",
                               done_ratio=done if type(done) is int else None,
                               status=status.strip() if isinstance(status, str) else None,
-                              custom_fields=dict(custom_fields)))
+                              custom_fields=dict(custom_fields),
+                              assignee=assignee.strip() if isinstance(assignee, str) else None))
 
     if problems:
         raise UpdateFileError(f"{source}:\n" + "\n".join(f"  - {p}" for p in problems))

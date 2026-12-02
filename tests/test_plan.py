@@ -267,5 +267,111 @@ class RequiredFieldsOnCloseTests(unittest.TestCase):
         self.assertIn("Reviewed = Yes", text)
 
 
+class AssigneePlanTests(unittest.TestCase):
+    MEMBERSHIPS = "GET /projects/demo/memberships.json"
+
+    def setUp(self):
+        self.fake = demo_fake().start()
+        self.client = Client(self.fake.url, self.fake.key)
+        self.config = Config(url=self.fake.url, project="demo")
+
+    def tearDown(self):
+        self.fake.stop()
+
+    def plan(self, *updates):
+        return build_plan(self.client, self.config, UpdateFile("s1", list(updates)))
+
+    def test_a_name_resolves_to_the_member_id_case_insensitively(self):
+        p = self.plan(Update("EX-01.1", "a", assignee="maria SILVA"))
+        self.assertTrue(p.ok, p.errors)
+        self.assertEqual((p.rows[0].target_assignee_id, p.rows[0].target_assignee),
+                         (5, "Maria Silva"))
+
+    def test_me_is_the_authenticated_user(self):
+        p = self.plan(Update("EX-01.1", "a", assignee="me"))
+        self.assertTrue(p.ok, p.errors)
+        self.assertEqual((p.rows[0].target_assignee_id, p.rows[0].target_assignee),
+                         (1, "Test User"))
+
+    def test_no_match_is_an_error_that_lists_the_members(self):
+        p = self.plan(Update("EX-01.1", "a", assignee="Mario"))
+        self.assertFalse(p.ok)
+        self.assertEqual(len(p.errors), 1)
+        self.assertIn("'Mario'", p.errors[0])
+        self.assertIn("João Costa, Maria Silva, Test User", p.errors[0])
+
+    def test_the_member_list_in_the_error_is_capped_at_20(self):
+        for n in range(30):
+            self.fake.add_member("demo", 3000 + n, f"Zed {n:02d}")
+        p = self.plan(Update("EX-01.1", "a", assignee="Nobody"))
+        self.assertIn("Zed 16", p.errors[0])
+        self.assertNotIn("Zed 17", p.errors[0])
+        self.assertIn("and 13 more", p.errors[0])
+
+    def test_a_name_shared_by_two_members_is_an_error_naming_both_ids(self):
+        self.fake.add_member("demo", 7, "maria silva")
+        p = self.plan(Update("EX-01.1", "a", assignee="Maria Silva"))
+        self.assertFalse(p.ok)
+        self.assertIn("ambiguous", p.errors[0])
+        self.assertIn("id 5", p.errors[0])
+        self.assertIn("id 7", p.errors[0])
+        self.assertIsNone(p.rows[0].target_assignee_id)
+
+    def test_groups_are_not_candidates(self):
+        p = self.plan(Update("EX-01.1", "a", assignee="Developers"))
+        self.assertFalse(p.ok)
+        self.assertNotIn("Developers,", p.errors[0].split("members:")[-1])
+
+    def test_me_who_is_not_a_member_is_an_error(self):
+        self.fake.memberships["demo"] = [m for m in self.fake.memberships["demo"]
+                                         if (m.get("user") or {}).get("id") != 1]
+        p = self.plan(Update("EX-01.1", "a", assignee="me"))
+        self.assertFalse(p.ok)
+        self.assertIn("not a member", p.errors[0])
+        self.assertIn("tester", p.errors[0])
+
+    def test_unchanged_assignee_is_not_a_change(self):
+        self.fake.issues[101]["assigned_to_id"] = 5
+        p = self.plan(Update("EX-01.1", "a", assignee="Maria Silva"))
+        self.assertTrue(p.ok, p.errors)
+        self.assertEqual((p.rows[0].current_assignee_id, p.rows[0].current_assignee),
+                         (5, "Maria Silva"))
+        self.assertIsNone(p.rows[0].target_assignee_id)
+
+    def test_memberships_are_not_requested_when_no_row_sets_an_assignee(self):
+        p = self.plan(Update("EX-01.1", "a", status="In Progress"), Update("EX-01.2", "b"))
+        self.assertTrue(p.ok, p.errors)
+        self.assertNotIn(self.MEMBERSHIPS, self.fake.requests)
+
+    def test_memberships_are_requested_once_for_many_rows(self):
+        p = self.plan(Update("EX-01.1", "a", assignee="me"),
+                      Update("EX-01.2", "b", assignee="João Costa"))
+        self.assertTrue(p.ok, p.errors)
+        self.assertEqual(self.fake.requests.count(self.MEMBERSHIPS), 1)
+
+    def test_dry_run_shows_the_assignee_change(self):
+        self.fake.issues[102]["assigned_to_id"] = 6
+        text = format_plan(self.plan(Update("EX-01.1", "a", assignee="Maria Silva"),
+                                     Update("EX-01.2", "b", assignee="Maria Silva")))
+        self.assertIn("  assignee - -> Maria Silva", text)
+        self.assertIn("  assignee João Costa -> Maria Silva", text)
+
+    def test_member_names_are_shown_without_stray_spaces(self):
+        for m in self.fake.memberships["demo"]:
+            if (m.get("user") or {}).get("id") == 6:
+                m["user"]["name"] = "  João Costa "
+        p = self.plan(Update("EX-01.1", "a", assignee="joão costa"))
+        self.assertTrue(p.ok, p.errors)
+        self.assertEqual(p.rows[0].target_assignee, "João Costa")
+        self.assertIn("  assignee - -> João Costa\n", format_plan(p))
+        p = self.plan(Update("EX-01.1", "a", assignee="Nobody"))
+        self.assertIn("members: João Costa, Maria Silva", p.errors[0])
+
+    def test_dry_run_omits_an_unchanged_assignee(self):
+        self.fake.issues[101]["assigned_to_id"] = 5
+        text = format_plan(self.plan(Update("EX-01.1", "a", assignee="Maria Silva")))
+        self.assertNotIn("assignee", text)
+
+
 if __name__ == "__main__":
     unittest.main()

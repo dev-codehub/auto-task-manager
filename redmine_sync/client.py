@@ -74,6 +74,21 @@ class Client:
         path = f"/projects/{urllib.parse.quote(project, safe='')}/issue_categories.json"
         return self._request("GET", path)["issue_categories"]
 
+    def list_memberships(self, project: str) -> List[dict]:
+        """Every membership of the project, user and group entries alike. Any
+        member may read this; /users.json would need an administrator."""
+        items: List[dict] = []
+        offset = 0
+        base = f"/projects/{urllib.parse.quote(project, safe='')}/memberships.json"
+        while True:
+            query = urllib.parse.urlencode({"limit": 100, "offset": offset})
+            page = self._request("GET", f"{base}?{query}")
+            got = page.get("memberships", [])
+            items += got
+            offset += len(got)
+            if not got or offset >= page.get("total_count", 0):
+                return items
+
     def list_issues(self, project: str) -> List[dict]:
         items: List[dict] = []
         offset = 0

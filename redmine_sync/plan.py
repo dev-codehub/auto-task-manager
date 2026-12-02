@@ -101,6 +101,61 @@ class IssueIndex:
         return ids[0]
 
 
+_MAX_LISTED_MEMBERS = 20
+
+
+class AssigneeResolver:
+    """Resolves an 'assignee' value - a member's name as Redmine shows it, or
+    "me" - to (user id, name) among the project's members. Memberships are
+    fetched at most once, and only when something asks; groups are never a
+    candidate. A name that matches nobody, or more than one member, is an
+    error: picking one silently would assign the wrong person."""
+
+    def __init__(self, client: Client, project: str, user: Optional[dict] = None):
+        self._client = client
+        self._project = project
+        self._user = user
+        self._members: Optional[Dict[int, str]] = None
+
+    def _load(self) -> Dict[int, str]:
+        if self._members is None:
+            members: Dict[int, str] = {}
+            for membership in self._client.list_memberships(self._project):
+                user = membership.get("user")
+                if user and "id" in user:
+                    members[user["id"]] = (user.get("name") or "").strip()
+            self._members = members
+        return self._members
+
+    def resolve(self, value: str) -> Tuple[int, str]:
+        members = self._load()
+        wanted = value.strip()
+        if wanted.casefold() == "me":
+            if self._user is None:
+                self._user = self._client.current_user()
+            uid = self._user["id"]
+            if uid not in members:
+                raise ResolveError(
+                    f"assignee 'me' ({self._user.get('login', f'user {uid}')}) is not a member "
+                    f"of project '{self._project}'")
+            return uid, members[uid]
+        matches = sorted((uid, name) for uid, name in members.items()
+                         if name.strip().casefold() == wanted.casefold())
+        if len(matches) > 1:
+            raise ResolveError(
+                f"assignee '{wanted}' is ambiguous, it matches "
+                f"{', '.join(f'{name} (id {uid})' for uid, name in matches)}")
+        if not matches:
+            names = sorted(members.values(), key=lambda n: (n.casefold(), n))
+            listed = ", ".join(names[:_MAX_LISTED_MEMBERS]) or "none"
+            more = len(names) - _MAX_LISTED_MEMBERS
+            if more > 0:
+                listed += f" (and {more} more)"
+            raise ResolveError(f"assignee '{wanted}' is not a member of project "
+                               f"'{self._project}'; members: {listed}")
+        return matches[0]
+
+
 @dataclass
 class Row:
     update: Update
@@ -118,6 +173,11 @@ class Row:
     # (field id, field name, value) - the id is what the API PUT needs, the name
     # is only for the dry-run display.
     custom_fields: List[Tuple[int, str, str]] = field(default_factory=list)
+    current_assignee_id: Optional[int] = None
+    current_assignee: str = ""
+    # Set only when the update names an assignee who is not already the one.
+    target_assignee_id: Optional[int] = None
+    target_assignee: Optional[str] = None
 
 
 @dataclass
@@ -152,7 +212,9 @@ def session_warnings(session: str) -> List[str]:
 
 def build_plan(client: Client, config: Config, update_file: UpdateFile,
                project_id: Optional[int] = None) -> Plan:
-    user_id = client.current_user()["id"]
+    user = client.current_user()
+    user_id = user["id"]
+    assignees = AssigneeResolver(client, config.project, user)
     statuses = client.list_statuses()
     by_name = {s["name"].casefold(): s for s in statuses}
     index = IssueIndex(client, config, project_id)
@@ -187,6 +249,9 @@ def build_plan(client: Client, config: Config, update_file: UpdateFile,
         row.current_status = issue["status"]["name"]
         row.current_status_id = issue["status"]["id"]
         row.current_done = issue.get("done_ratio")
+        assigned = issue.get("assigned_to") or {}
+        row.current_assignee_id = assigned.get("id")
+        row.current_assignee = assigned.get("name", "")
         row.already_applied = has_marker(issue.get("journals"), update_file.session, user_id)
         if row.already_applied:
             continue
@@ -194,6 +259,15 @@ def build_plan(client: Client, config: Config, update_file: UpdateFile,
         resolved_fields, field_errors = resolve_custom_fields(update.custom_fields, config)
         errors += [f"{where}: {e}" for e in field_errors]
         row.custom_fields = resolved_fields
+
+        if update.assignee is not None:
+            try:
+                assignee_id, assignee_name = assignees.resolve(update.assignee)
+            except ResolveError as e:
+                errors.append(f"{where}: {e}")
+            else:
+                if assignee_id != row.current_assignee_id:
+                    row.target_assignee_id, row.target_assignee = assignee_id, assignee_name
 
         if update.status is not None:
             status = by_name.get(update.status.casefold())

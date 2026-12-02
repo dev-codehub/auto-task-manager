@@ -11,6 +11,8 @@ TIMEOUT = 30
 API = "/rest/api/3"
 PAGE = 50
 SEARCH_PAGE = 100
+# GET /user/assignable/search looks no further than the thousandth user.
+ASSIGNABLE_LIMIT = 1000
 
 
 class JiraError(Exception):
@@ -54,6 +56,8 @@ class Client:
         self._auth = "Basic " + base64.b64encode(f"{email}:{token}".encode("utf-8")).decode("ascii")
         self._timeout = timeout
         self._opener = urllib.request.build_opener(_RefuseRedirects())
+        # The window GET /user/assignable/search is asked for, and stepped by.
+        self.assignable_page_size = PAGE
 
     def myself(self) -> dict:
         return self._request("GET", f"{API}/myself")
@@ -67,6 +71,33 @@ class Client:
     def create_screen_fields(self, project: str, type_id: str) -> List[dict]:
         return self._paged(
             f"{API}/issue/createmeta/{_quote(project)}/issuetypes/{_quote(type_id)}", "fields")
+
+    def assignable_users(self, project_key: str, query: str) -> List[dict]:
+        """Users who can be assigned issues in the project and whose name or
+        email matches `query`, as GET /user/assignable/search returns them
+        (apps and inactive users included; filtering them is the caller's
+        job). Atlassian documents that it takes the startAt/maxResults window
+        of matching users first and only then drops the unassignable, so a
+        short page is not the last one: each request asks for the next whole
+        window. Paging stops at an empty window or at the 1000 users the
+        operation looks at - at most 1000 / page size requests (20 at 50)."""
+        users: List[dict] = []
+        seen = set()
+        size = max(1, int(self.assignable_page_size))
+        for start in range(0, ASSIGNABLE_LIMIT, size):
+            params = urllib.parse.urlencode({"project": project_key, "query": query,
+                                             "startAt": start, "maxResults": size})
+            page = self._request("GET", f"{API}/user/assignable/search?{params}")
+            if not isinstance(page, list):
+                raise TransportError(f"unexpected answer from {self._base} to GET "
+                                     f"{API}/user/assignable/search: not a list of users")
+            if not page:
+                break
+            for user in page:
+                if isinstance(user, dict) and user.get("accountId") not in seen:
+                    seen.add(user.get("accountId"))
+                    users.append(user)
+        return users
 
     def search(self, jql: str, fields: Sequence[str]) -> List[dict]:
         issues: List[dict] = []

@@ -5,7 +5,7 @@ from typing import Dict, List, Optional, Tuple
 
 from .backlog_file import BacklogFile, Node, Relation, subject_key
 from .client import Client, NotFoundError
-from .plan import find_story_points_field
+from .plan import AssigneeResolver, ResolveError, find_story_points_field
 
 # The plan's relation types and the site's link-type names they map to
 # (matched casefolded).
@@ -20,6 +20,10 @@ class PlannedNode:
     issue_key: Optional[str] = None
     type_id: Optional[str] = None
     parent_ref: Optional[str] = None
+    # Resolved only for a node that will be created; the assignee is never
+    # changed on an issue that already exists.
+    assignee_id: Optional[str] = None
+    assignee_name: Optional[str] = None
 
 
 @dataclass
@@ -219,6 +223,8 @@ def build_backlog_plan(client: Client, file: BacklogFile,
         name = field_names.get(fid)
         return f"'{name}' ({fid})" if name else fid
 
+    # Users are searched only if a node to be created names an assignee.
+    assignees = AssigneeResolver(client, project_key)
     planned: List[PlannedNode] = []
     for nid in ordered_ids:
         node = by_id[nid]
@@ -245,6 +251,16 @@ def build_backlog_plan(client: Client, file: BacklogFile,
                 if node.priority not in names:
                     errors.append(f"node ({nid}): priority '{node.priority}' is not one of: "
                                   f"{', '.join(names)}")
+
+        if node.assignee is not None:
+            if "assignee" not in screen(pn.type_id):
+                errors.append(f"node ({nid}): 'assignee' is set but {where} has no assignee "
+                              f"field; leave 'assignee' out and assign it in Jira")
+            else:
+                try:
+                    pn.assignee_id, pn.assignee_name = assignees.resolve(node.assignee)
+                except ResolveError as e:
+                    errors.append(f"node ({nid}): {e}")
 
         if node.story_points is not None and points_field:
             if points_field not in screen(pn.type_id):

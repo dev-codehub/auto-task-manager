@@ -10,7 +10,7 @@ from redmine_sync.keys import unknown_keys_problem
 
 _SESSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _ISSUE = re.compile(r"[A-Z][A-Z0-9_]*-\d+")
-_ROW_KEYS = {"issue", "note", "status", "story_points", "transition_fields"}
+_ROW_KEYS = {"issue", "note", "status", "story_points", "transition_fields", "assignee"}
 
 
 class UpdateFileError(Exception):
@@ -27,6 +27,10 @@ class Update:
     # also accepts the field id); values are text or numbers as the person
     # wrote them. plan.py checks them against the transition and shapes them.
     transition_fields: Dict[str, Any] = field(default_factory=dict)
+    # A Jira user's display name, their email (when Jira shows it), or "me";
+    # None leaves the assignee alone. plan.py resolves it among the users
+    # assignable in the project.
+    assignee: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -99,11 +103,16 @@ def parse_update_file(text: str, source: str = "<update file>") -> UpdateFile:
                 problems.append(f"{where}: 'transition_fields' must be an object of non-empty "
                                 f"text or number values, keyed by field name")
                 fields = {}
+        assignee = row.get("assignee") if "assignee" in row else None
+        if "assignee" in row and (not isinstance(assignee, str) or not assignee.strip()):
+            problems.append(f"{where}: 'assignee' must be a non-empty name or email as Jira "
+                            f"shows it, or \"me\"")
         updates.append(Update(issue=issue if isinstance(issue, str) else "",
                               note=note if isinstance(note, str) else "",
                               status=status.strip() if isinstance(status, str) else None,
                               story_points=points,
-                              transition_fields=dict(fields)))
+                              transition_fields=dict(fields),
+                              assignee=assignee.strip() if isinstance(assignee, str) else None))
 
     if problems:
         raise UpdateFileError(f"{source}:\n" + "\n".join(f"  - {p}" for p in problems))

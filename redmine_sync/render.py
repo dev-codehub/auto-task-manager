@@ -36,6 +36,8 @@ def format_plan(plan: Plan) -> str:
             out.append(f"  done    {_pct(row.current_done)}")
         else:
             out.append(f"  done    {_pct(row.current_done)} -> {_pct(row.target_done)}")
+        if row.target_assignee_id is not None:
+            out.append(f"  assignee {row.current_assignee or '-'} -> {row.target_assignee}")
         for _, name, value in row.custom_fields:
             out.append(f"  {name} = {value}")
         lines =row.update.note.strip().splitlines()
@@ -77,7 +79,8 @@ def format_backlog_plan(plan) -> str:
             lines.append(f"  {pn.node.id:14} already exists as #{pn.issue_id}")
         else:
             parent = f" (parent {pn.parent_ref})" if pn.parent_ref else ""
-            lines.append(f"  {pn.node.id:14} would create{parent}")
+            assignee = f", assignee {pn.assignee_name}" if pn.assignee_id is not None else ""
+            lines.append(f"  {pn.node.id:14} would create{parent}{assignee}")
     for pr in plan.relations:
         r = pr.relation
         lines.append(f"  {r.from_id} {r.type} {r.to_id}"

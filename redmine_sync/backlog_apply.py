@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from .backlog_file import BacklogFile
 from .backlog_plan import BacklogPlan, index_by_key, resolve_key
@@ -53,6 +53,8 @@ def apply_backlog_plan(client: Client, plan: BacklogPlan, write: bool) -> Backlo
             fields["category_id"] = pn.category_id
         if pn.node.estimated_hours is not None:
             fields["estimated_hours"] = pn.node.estimated_hours
+        if pn.assignee_id is not None:
+            fields["assigned_to_id"] = pn.assignee_id
         parent_id = _resolve_parent_id(pn.parent_ref, created_ids)
         if parent_id is not None:
             fields["parent_issue_id"] = parent_id
@@ -67,6 +69,13 @@ def apply_backlog_plan(client: Client, plan: BacklogPlan, write: bool) -> Backlo
             warnings.append(f"parent was not set on creation - run "
                             f"'redmine-backlog fix-parents' to correct it")
         report.nodes.append(NodeOutcome(pn.node.id, "created", issue["id"], warnings))
+        if pn.assignee_id is not None:
+            problem = _assignee_problem(client, issue["id"], pn.assignee_id, pn.assignee_name)
+            if problem:
+                problem, advice = problem
+                report.error = (f"{pn.node.id} (#{issue['id']}): {problem}; the issue was "
+                                f"created, so a re-run skips it - {advice}")
+                return report
 
     for pr in plan.relations:
         label = f"{pr.relation.from_id} {pr.relation.type} {pr.relation.to_id}"
@@ -90,6 +99,22 @@ def apply_backlog_plan(client: Client, plan: BacklogPlan, write: bool) -> Backlo
         report.relations.append(RelationOutcome(label, "created"))
 
     return report
+
+
+def _assignee_problem(client: Client, issue_id: int, wanted: int,
+                      name: Optional[str]) -> Optional[Tuple[str, str]]:
+    """Read the new issue back: Redmine can accept the create and silently
+    drop an assignee the caller may not set. Returns (problem, advice)."""
+    try:
+        have = client.get_issue(issue_id, include=()).get("assigned_to") or {}
+    except RedmineError as e:
+        # The assignee may well be set; only the check failed.
+        return f"the assignee could not be read back ({e})", "check the assignee in Redmine"
+    if have.get("id") != wanted:
+        return (f"assignee was sent as '{name}' but reads back as "
+                f"'{have.get('name') or 'nobody'}' - Redmine ignored it (your role may not be "
+                f"allowed to assign issues)", "assign it in Redmine")
+    return None
 
 
 def _resolve_parent_id(ref: Optional[str], created_ids: Dict[str, int]) -> Optional[int]:

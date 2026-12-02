@@ -9,7 +9,7 @@ from .keys import missing_keys_problem, unknown_keys_problem
 from .plan import subject_key
 
 _NODE_KEYS = {"id", "subject", "description", "tracker", "priority", "parent",
-             "target_version", "category", "estimated_hours"}
+             "target_version", "category", "estimated_hours", "assignee"}
 _REQUIRED_NODE_KEYS = {"id", "subject", "description", "tracker", "priority", "parent"}
 _REL_KEYS = {"type", "from", "to", "delay"}
 
@@ -29,6 +29,8 @@ class Node:
     target_version: Optional[str] = None
     category: Optional[str] = None
     estimated_hours: Optional[float] = None
+    # Applied only when the issue is created; a project member's name, or "me".
+    assignee: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -126,6 +128,9 @@ def parse_backlog_file(text: str, source: str = "<plan file>") -> BacklogFile:
         hours = row.get("estimated_hours")
         if hours is not None and (isinstance(hours, bool) or not isinstance(hours, (int, float))):
             problems.append(f"{where}: 'estimated_hours' must be a number")
+        assignee = row.get("assignee") if "assignee" in row else None
+        if "assignee" in row and (not isinstance(assignee, str) or not assignee.strip()):
+            problems.append(f"{where}: 'assignee' must be a non-empty member name, or \"me\"")
         nodes.append(Node(id=nid, subject=subject if isinstance(subject, str) else "",
                           description=description if isinstance(description, str) else "",
                           tracker=tracker if isinstance(tracker, str) else "",
@@ -133,7 +138,8 @@ def parse_backlog_file(text: str, source: str = "<plan file>") -> BacklogFile:
                           parent=parent if isinstance(parent, str) else None,
                           target_version=target_version, category=category,
                           estimated_hours=float(hours) if isinstance(hours, (int, float))
-                          and not isinstance(hours, bool) else None))
+                          and not isinstance(hours, bool) else None,
+                          assignee=assignee.strip() if isinstance(assignee, str) else None))
 
     known_ids = seen_ids
     for node in nodes:

@@ -40,8 +40,12 @@ Jira Cloud. There is one copy of each `SKILL.md`; both tools read it as-is.
    `.jira.json` go" explains why). The token is never read, printed or asked for by
    the skill.
 
-4. Codex discovers the skills from `.agents/skills/` at the repository
-   root automatically - nothing else to enable.
+4. Codex discovers the skills from `.agents/skills/` automatically, but only
+   when it runs inside **this** repository. To use them in another project,
+   link them into that project (`.agents/skills` next to its `.git`) or once for
+   every project into `$HOME/.agents/skills` (Codex follows symbolic links), and
+   restart Codex. The commands are in the README's
+   [Install → Codex](README.md#codex-chatgpt-codex-cli) section.
 
 ## Notes
 

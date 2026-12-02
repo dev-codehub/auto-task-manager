@@ -99,6 +99,63 @@ class BacklogPlanTests(unittest.TestCase):
         self.assertFalse(any(r.startswith("GET /rest/api/3/issue/createmeta/SCRUM/issuetypes/")
                              for r in self.fake.requests), self.fake.requests)
 
+    def test_assignee_is_resolved_for_a_node_to_create(self):
+        self.fake.add_user("acc-maria", "Maria Silva")
+        self.fake.create_fields["10002"].append(screen_field("assignee", "Assignee"))
+        d = doc()
+        d["nodes"][1]["assignee"] = "maria silva"
+        plan = self.plan(d)
+        self.assertTrue(plan.ok, plan.errors)
+        self.assertEqual((plan.order[1].assignee_id, plan.order[1].assignee_name),
+                         ("acc-maria", "Maria Silva"))
+        self.assertIsNone(plan.order[0].assignee_id)
+        d["nodes"][1]["assignee"] = "me"
+        self.assertEqual(self.plan(d).order[1].assignee_id, "acc-1")
+        self.assertEqual(self.fake.writes, [])
+
+    def test_assignee_set_but_not_on_the_create_screen_is_an_error_naming_node_and_field(self):
+        self.fake.add_user("acc-maria", "Maria Silva")
+        d = doc()
+        d["nodes"][1]["assignee"] = "Maria Silva"
+        plan = self.plan(d)
+        self.assertFalse(plan.ok)
+        self.assertEqual(len(plan.errors), 1, plan.errors)
+        self.assertIn("node (ST-01)", plan.errors[0])
+        self.assertIn("'assignee'", plan.errors[0])
+        self.assertIn("'Story' create screen", plan.errors[0])
+
+    def test_assignee_no_match_or_ambiguous_is_an_error_naming_the_node(self):
+        self.fake.create_fields["10002"].append(screen_field("assignee", "Assignee"))
+        self.fake.add_user("acc-ana1", "Ana Costa")
+        self.fake.add_user("acc-ana2", "Ana Costa")
+        d = doc()
+        d["nodes"][1]["assignee"] = "Ana Costa"
+        plan = self.plan(d)
+        self.assertFalse(plan.ok)
+        self.assertIn("node (ST-01)", plan.errors[0])
+        self.assertIn("ambiguous", plan.errors[0])
+        self.assertIn("acc-ana1", plan.errors[0])
+        self.assertIn("acc-ana2", plan.errors[0])
+        d["nodes"][1]["assignee"] = "Ana"
+        plan = self.plan(d)
+        self.assertIn("not assignable", plan.errors[0])
+        self.assertIn("Ana Costa", plan.errors[0])
+
+    def test_assignee_on_a_node_that_already_exists_is_never_looked_up(self):
+        self.fake.add_issue("ST-01 Already there", type_name="Story")
+        d = doc()
+        d["nodes"][1]["assignee"] = "Nobody Here"
+        plan = self.plan(d)
+        self.assertTrue(plan.ok, plan.errors)
+        st = next(pn for pn in plan.order if pn.node.id == "ST-01")
+        self.assertTrue(st.exists)
+        self.assertIsNone(st.assignee_id)
+        self.assertFalse(any("/user/" in r for r in self.fake.requests), self.fake.requests)
+
+    def test_no_user_search_when_no_node_sets_an_assignee(self):
+        self.assertTrue(self.plan(doc()).ok)
+        self.assertFalse(any("/user/" in r for r in self.fake.requests), self.fake.requests)
+
     def test_story_points_set_but_field_not_on_the_create_screen_is_an_error(self):
         d = doc()
         d["nodes"][1]["story_points"] = 3

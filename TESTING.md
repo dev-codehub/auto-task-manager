@@ -1,8 +1,9 @@
-# Testar o auto-task-manager (versão alpha)
+# Testar o auto-task-manager (guia para testers, em português)
 
-Obrigado por testares! Este plugin liga o Claude Code (ou o Codex) ao Jira:
-no fim de uma sessão de trabalho atualiza as issues, e cria épicos, tarefas e
-subtarefas a partir de um plano.
+Obrigado por testares! Este plugin liga o Claude Code (ou o Codex) ao Jira (ou
+ao Redmine): no fim de uma sessão de trabalho atualiza as issues, e cria épicos,
+tarefas e subtarefas a partir de um plano. Este guia é para quem recebe o plugin
+em zip e o testa à mão; a documentação de utilização, em inglês, é o `README.md`.
 
 **Nunca escreve no Jira sem te mostrar primeiro o que vai fazer e sem tu
 dizeres que sim.** Mesmo assim, usa um **projeto Jira de teste**. Demora cerca
@@ -121,7 +122,7 @@ Se algo não bater certo, para e diz-me.
 
 ```bash
 export PATH="$PATH:$HOME/auto-task-manager/bin"
-jira-sync --version      # deve dizer 0.4.0
+jira-sync --version      # deve dizer 0.5.0
 ```
 
 E precisa das skills na pasta do projeto: copia ou faz um link de
@@ -148,6 +149,11 @@ key*) em `~/.config/redmine-sync/credentials` (modo 600, só a chave numa
 linha). Preenche `url`, `project` e `text_format`, e **apaga o bloco
 `required_fields_on_close`** (e a vírgula na linha de cima) se o teu Redmine não
 exige campos ao fechar uma issue.
+
+**Atribuir a alguém.** Se pedires ao Claude para atribuir uma issue a uma pessoa
+(o nome tal como aparece no Jira, ou «eu»), ele usa o campo `assignee`. Nunca
+atribui sem lho pedires. Se o nome não existir ou houver duas pessoas com o mesmo
+nome, mostra-te os candidatos e não escreve nada.
 
 **Documentação completa:** `README.md` (cada opção do `.jira.json`, formatos
 dos ficheiros, limitações).

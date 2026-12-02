@@ -315,6 +315,87 @@ class FakeJiraShapeTests(unittest.TestCase):
         self.client.do_transition("SCRUM-1", "11", {})
         self.assertEqual(self.fake.issues["SCRUM-1"]["fields"]["status"]["name"], "To Do")
 
+    def user_searches(self):
+        return [q for r, q in zip(self.fake.requests, self.fake.queries)
+                if r == "GET /rest/api/3/user/assignable/search"]
+
+    def test_assignable_users_finds_users_spread_across_windows(self):
+        # Jira takes each startAt/maxResults window of matching users, then
+        # drops the unassignable: a short page is not the last one.
+        self.client.assignable_page_size = 2
+        self.fake.add_user("acc-a", "Ana Costa")
+        self.fake.add_user("acc-x", "Ana Outside", projects=())
+        self.fake.add_user("acc-b", "Ana Lima", email="ana.lima@example.com")
+        self.fake.add_user("acc-y", "Ana Away", projects=())
+        self.fake.add_user("acc-c", "Ana Reis")
+        found = self.client.assignable_users("SCRUM", "ana")
+        self.assertEqual([u["accountId"] for u in found], ["acc-a", "acc-b", "acc-c"])
+        self.assertEqual(found[1]["emailAddress"], "ana.lima@example.com")
+        searches = self.user_searches()
+        self.assertEqual(len(searches), 4)  # windows at 0, 2, 4, then the empty one at 6
+        self.assertIn("project=SCRUM", searches[0])
+        self.assertIn("query=ana", searches[0])
+        self.assertEqual([q.split("startAt=")[1].split("&")[0] for q in searches],
+                         ["0", "2", "4", "6"])
+        self.assertTrue(all("maxResults=2" in q for q in searches))
+        self.assertEqual(self.fake.writes, [])
+
+    def test_assignable_users_asks_for_whole_windows_of_fifty(self):
+        # 200 users match "ana", one assignable in each 50: one request per
+        # window (4) plus the empty one - not one request per user returned.
+        for n in range(200):
+            self.fake.add_user(f"u-{n}", f"Ana {n:03}", projects=("SCRUM",) if n % 50 == 49 else ())
+        found = self.client.assignable_users("SCRUM", "ana")
+        self.assertEqual([u["accountId"] for u in found],
+                         ["u-49", "u-99", "u-149", "u-199"])
+        searches = self.user_searches()
+        self.assertEqual(len(searches), 5)
+        self.assertTrue(all("maxResults=50" in q for q in searches))
+
+    def test_assignable_users_stops_at_the_first_empty_window(self):
+        # A window with no assignable user ends the search, even if one
+        # follows it: the price of a bounded search, kept visible here.
+        self.client.assignable_page_size = 2
+        self.fake.add_user("acc-a", "Ana Costa")
+        self.fake.add_user("acc-x", "Ana Outside", projects=())
+        self.fake.add_user("acc-y", "Ana Away", projects=())
+        self.fake.add_user("acc-z", "Ana Gone", projects=())
+        self.fake.add_user("acc-c", "Ana Reis")
+        found = self.client.assignable_users("SCRUM", "ana")
+        self.assertEqual([u["accountId"] for u in found], ["acc-a"])
+        self.assertEqual(len(self.user_searches()), 2)
+
+    def test_assignable_users_looks_no_further_than_the_thousandth_user(self):
+        for n in range(1050):
+            self.fake.add_user(f"u-{n}", f"Ana {n:04}")
+        found = self.client.assignable_users("SCRUM", "ana")
+        self.assertEqual(len(found), 1000)
+        self.assertEqual(len(self.user_searches()), 20)
+
+    def test_assignable_users_encodes_the_query(self):
+        self.fake.add_user("acc-m", "María Silva & Co+")
+        found = self.client.assignable_users("SCRUM", "María Silva & Co+")
+        self.assertEqual([u["accountId"] for u in found], ["acc-m"])
+        raw = [q for r, q in zip(self.fake.requests, self.fake.raw_queries)
+               if r == "GET /rest/api/3/user/assignable/search"]
+        self.assertTrue(raw)
+        for query in raw:
+            self.assertIn("query=Mar%C3%ADa+Silva+%26+Co%2B&", query)
+
+    def test_fake_refuses_an_assignee_of_the_wrong_shape_or_not_assignable(self):
+        self.fake.add_user("acc-x", "Outsider", projects=())
+        for value in ("acc-1", {"id": "acc-1"}, {"accountId": "acc-x"}, {"name": "Tester"}):
+            self.assertEqual(self.raw("PUT", "/issue/SCRUM-1", {"fields": {"assignee": value}}),
+                             400, value)
+        self.fake.unassignable.add("acc-1")
+        with self.assertRaises(RejectedError) as cm:
+            self.client.update_issue("SCRUM-1", {"assignee": {"accountId": "acc-1"}})
+        self.assertIn("cannot be assigned", str(cm.exception))
+        self.assertNotIn("assignee", self.fake.issues["SCRUM-1"]["fields"])
+        self.fake.unassignable.clear()
+        self.client.update_issue("SCRUM-1", {"assignee": {"accountId": "acc-1"}})
+        self.assertEqual(self.fake.issues["SCRUM-1"]["fields"]["assignee"]["displayName"], "Tester")
+
     def test_forbidden_covers_comments_and_transitions(self):
         self.fake.forbidden.add("SCRUM-1")
         with self.assertRaises(ForbiddenError):
