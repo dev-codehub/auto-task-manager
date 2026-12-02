@@ -13,7 +13,7 @@ from jira_sync import cli
 from tests.fake_jira import demo_fake
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BIN = os.path.join(os.path.dirname(HERE), "bin", "jira-sync")
+BIN = os.path.join(os.path.dirname(HERE), "scripts", "jira-sync")
 SESSION = "2026-10-19-jira"
 
 

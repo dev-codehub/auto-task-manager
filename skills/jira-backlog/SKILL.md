@@ -11,10 +11,14 @@ written.
 
 ## Before you start
 
-- The CLI is `jira-backlog`: it must be on PATH (in Claude Code, this
-  plugin's `bin/` is added automatically while it is enabled; elsewhere,
-  this repository's `bin/` must be on PATH). If the command is not found,
-  say so and stop - see the plugin README for setup.
+- The CLI is `jira-backlog`, a script in this plugin's `scripts/` folder. In
+  Claude Code run it as `${CLAUDE_PLUGIN_ROOT}/scripts/jira-backlog` (the plugin's
+  folder, filled in when this skill loads; quote it, the path may contain
+  spaces); where this repository's
+  `scripts/` is on PATH (Codex, after the README's setup), plain `jira-backlog`
+  works. Every command below is written as `jira-backlog`: use whichever of the
+  two forms runs here. If it is not found, say so and stop - see the plugin
+  README for setup.
 - `.jira.json` must exist in the repository (root or a parent directory),
   the same file `jira-sync` uses. If it does not, do nothing in Jira: this
   skill is for Jira repositories only. If it exists but is wrong, stop and

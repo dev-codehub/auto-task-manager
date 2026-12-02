@@ -61,21 +61,23 @@ Pick one:
 
 - **A local copy**, for testing: `claude --plugin-dir path/to/auto-task-manager`.
 
-While the plugin is enabled, its `bin/` is on the Bash tool's PATH, so
-`redmine-sync`, `redmine-backlog`, `jira-sync` and `jira-backlog` run by name,
-and the four skills load by themselves. Nothing else to configure.
+While the plugin is enabled the four skills load by themselves, and they run
+the CLIs (`redmine-sync`, `redmine-backlog`, `jira-sync`, `jira-backlog`) from
+the plugin's `scripts/` folder by full path, so there is nothing to put on PATH.
+To run a CLI yourself, use its path inside the plugin folder, or add `scripts/`
+to PATH as described for Codex below.
 
 ### Codex (ChatGPT Codex CLI)
 
 Codex reads the same `SKILL.md` files through the open
-[Agent Skills](https://agentskills.io) format, but it does not add `bin/` to
-PATH and does not install plugins, so two things are done by hand, once.
+[Agent Skills](https://agentskills.io) format, but it does not install plugins,
+so two things are done by hand, once.
 Get the plugin by cloning this repository or unzipping a release, then:
 
-1. **Put `bin/` on PATH** (add the line to your shell profile to keep it):
+1. **Put `scripts/` on PATH** (add the line to your shell profile to keep it):
 
    ```bash
-   export PATH="$PATH:/path/to/auto-task-manager/bin"
+   export PATH="$PATH:/path/to/auto-task-manager/scripts"
    redmine-sync --version     # also: redmine-backlog, jira-sync, jira-backlog
    ```
 
@@ -106,7 +108,7 @@ it works on this repository itself.
 | | Claude Code | Codex |
 |---|---|---|
 | The four skills | Loaded with the plugin | Linked into `.agents/skills` (step 2) |
-| CLIs on PATH | Automatic while the plugin is enabled | You add `bin/` to PATH (step 1) |
+| How the skills run the CLIs | By full path in the plugin's `scripts/` folder | By name, after you add `scripts/` to PATH (step 1) |
 | Install and update | `/plugin ...` or the organization library | Clone, or unzip a release, and update by hand |
 | Credentials and `.redmine.json` / `.jira.json` | Identical | Identical |
 | Dry run, your yes, read-back after every write | Identical | Identical |

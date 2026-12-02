@@ -26,7 +26,7 @@ writes to a tracker, so changes are judged first on whether they keep that safe.
 |---|---|
 | `skills/<name>/SKILL.md` | The four skills (one copy, read by Claude Code and Codex) |
 | `.agents/skills/` | Symbolic links to `skills/`, for Codex |
-| `bin/` | The four CLI entry points |
+| `scripts/` | The four CLI entry points (not `bin/`: claude.ai rejects a top-level `bin/` in an organization plugin) |
 | `redmine_sync/`, `jira_sync/` | The CLIs' code |
 | `tests/` | Unit tests, against in-memory fakes of both trackers |
 | `*.example.json` | Templates the README points to |

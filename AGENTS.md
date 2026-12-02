@@ -8,11 +8,11 @@ Jira Cloud. There is one copy of each `SKILL.md`; both tools read it as-is.
 
 ## Setup
 
-1. **Put `bin/` on PATH.** Claude Code plugins do this automatically; Codex
-   does not, so add it yourself, once:
+1. **Put `scripts/` on PATH.** Claude Code runs the CLIs by their full path
+   inside the plugin; Codex has no such path, so add it yourself, once:
 
    ```bash
-   export PATH="$PATH:/path/to/auto-task-manager/bin"
+   export PATH="$PATH:/path/to/auto-task-manager/scripts"
    ```
 
    Put that line in your shell profile to make it permanent. Confirm with

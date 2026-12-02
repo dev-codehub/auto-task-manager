@@ -118,10 +118,10 @@ Se algo não bater certo, para e diz-me.
 
 ## Mais detalhes (opcional)
 
-**Codex em vez do Claude Code.** O Codex não põe os comandos no PATH sozinho:
+**Codex em vez do Claude Code.** O Codex precisa de ter os comandos no PATH:
 
 ```bash
-export PATH="$PATH:$HOME/auto-task-manager/bin"
+export PATH="$PATH:$HOME/auto-task-manager/scripts"
 jira-sync --version      # deve dizer 0.5.0
 ```
 

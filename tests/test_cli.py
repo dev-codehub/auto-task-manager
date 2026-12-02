@@ -12,7 +12,7 @@ from redmine_sync import cli
 from tests.fake_redmine import demo_fake
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BIN = os.path.join(os.path.dirname(HERE), "bin", "redmine-sync")
+BIN = os.path.join(os.path.dirname(HERE), "scripts", "redmine-sync")
 
 
 class CliTests(unittest.TestCase):

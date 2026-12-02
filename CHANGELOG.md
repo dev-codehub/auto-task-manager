@@ -16,6 +16,13 @@
   unrecognised credentials on everything except `/myself`.
 
 ### Changed
+- The CLIs moved from `bin/` to `scripts/`: claude.ai rejects a plugin with a
+  top-level `bin/` directory, which blocked publishing to an organization
+  library. The skills now run them as `${CLAUDE_PLUGIN_ROOT}/scripts/<cli>`, so
+  nothing needs to be on PATH in Claude Code. Anyone who ran the CLIs by hand
+  through the plugin's PATH entry should call them by path or add `scripts/` to
+  PATH (Codex users: change the `export PATH` line from `bin` to `scripts`).
+  `plugin.json` gains `displayName`.
 - Documentation for publishing to an organization library: the README now has
   an Install section for Claude Code and for Codex (PATH, skill discovery in
   `.agents/skills` or `~/.agents/skills`, and a table of what differs), a
