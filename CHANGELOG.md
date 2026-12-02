@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.1
+
+### Changed
+- Clearer plugin and marketplace descriptions: they now start with what the
+  plugin does for you and end with the safety contract (dry run first, written
+  only after your yes, every write read back).
+
+### Added
+- `tests/test_redmine_e2e.py`: the Redmine scripts run as real subprocesses
+  against the in-memory Redmine, with the shipped example files.
+
 ## 0.5.0
 
 ### Added

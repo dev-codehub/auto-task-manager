@@ -1,3 +1,3 @@
 """Reviewed session-close updates to Redmine."""
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
