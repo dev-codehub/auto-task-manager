@@ -5,7 +5,7 @@ from typing import Dict, List, Optional, Tuple
 
 from .backlog_file import BacklogFile, Node, Relation
 from .client import Client, ForbiddenError, NotFoundError
-from .plan import AssigneeResolver, ResolveError, subject_key
+from .plan import AssigneeResolver, ResolveError, normalize_subject, subject_key
 
 
 class BacklogPlanError(Exception):
@@ -51,18 +51,23 @@ def _by_name(items: List[dict]) -> Dict[str, int]:
 
 
 def index_by_key(project_issues: List[dict]) -> Dict[str, List[int]]:
-    """Every issue's id, grouped by subject_key - a key with more than one
-    id is ambiguous and must never be resolved by picking one silently."""
+    """Every issue's id, grouped by its subject's first word and also by its
+    whole subject (whitespace collapsed), so a node can be named either way. A
+    key with more than one id is ambiguous and must never be resolved by
+    picking one silently."""
     idx: Dict[str, List[int]] = {}
     for issue in project_issues:
-        idx.setdefault(subject_key(issue.get("subject", "")), []).append(issue["id"])
+        subject = issue.get("subject", "")
+        names = {subject_key(subject), normalize_subject(subject)}
+        for name in names:
+            idx.setdefault(name, []).append(issue["id"])
     return idx
 
 
 def resolve_key(index: Dict[str, List[int]], key: str) -> Tuple[Optional[int], Optional[str]]:
     """(issue_id, None) on a clean match, (None, None) on no match,
     (None, error) when more than one issue shares this key."""
-    ids = index.get(key)
+    ids = index.get(normalize_subject(key))
     if not ids:
         return None, None
     if len(ids) > 1:

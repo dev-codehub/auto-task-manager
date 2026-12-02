@@ -60,6 +60,18 @@ def subject_key(subject: str) -> str:
     return token.split(":", 1)[0]
 
 
+def normalize_subject(subject: str) -> str:
+    """The whole subject with runs of whitespace collapsed to one space - a
+    node's id when its subject has no code of its own (e.g. only an emoji up
+    front, so the first word names many issues)."""
+    return " ".join(subject.split())
+
+
+def is_node_id_of(node_id: str, subject: str) -> bool:
+    """Whether `node_id` names this subject: its first word, or the whole subject."""
+    return node_id == subject_key(subject) or node_id == normalize_subject(subject)
+
+
 class ResolveError(Exception):
     pass
 

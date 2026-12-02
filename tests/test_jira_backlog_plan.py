@@ -335,6 +335,33 @@ class BacklogPlanTests(unittest.TestCase):
         self.assertIn(second, msg)
         self.assertFalse(any(p.issue_key for p in plan.order))
 
+    def emoji_doc(self, *subjects):
+        return {"project": "SCRUM", "relations": [], "nodes": [
+            {"id": s, "subject": s, "description": "d", "type": "Story", "parent": None}
+            for s in subjects]}
+
+    def test_whole_summary_id_matches_only_that_issue_not_every_issue_with_the_emoji(self):
+        login = self.fake.add_issue("\U0001F4D7 Login do utilizador", type_name="Story")
+        logout = self.fake.add_issue("\U0001F4D7 logout", type_name="Story")
+        self.fake.add_issue("\U0001F4D7 Recuperar password", type_name="Story")
+        plan = self.plan(self.emoji_doc("\U0001F4D7 Login do utilizador", "\U0001F4D7 Logout",
+                                        "\U0001F4D7 Registo"))
+        self.assertTrue(plan.ok, plan.errors)
+        by_id = {p.node.id: p for p in plan.order}
+        self.assertEqual(by_id["\U0001F4D7 Login do utilizador"].issue_key, login)
+        self.assertEqual(by_id["\U0001F4D7 Logout"].issue_key, logout)
+        self.assertFalse(by_id["\U0001F4D7 Registo"].exists)
+
+    def test_two_issues_with_the_same_whole_summary_are_ambiguous(self):
+        first = self.fake.add_issue("\U0001F4D7 Logout", type_name="Story")
+        second = self.fake.add_issue("\U0001F4D7  Logout", type_name="Story")
+        plan = self.plan(self.emoji_doc("\U0001F4D7 Logout"))
+        self.assertFalse(plan.ok)
+        msg = " ".join(plan.errors)
+        self.assertIn("ambiguous", msg.lower())
+        self.assertIn(first, msg)
+        self.assertIn(second, msg)
+
     def test_index_by_key_and_resolve_key(self):
         issues = [{"key": "A-1", "fields": {"summary": "X-1 one"}},
                   {"key": "A-2", "fields": {"summary": "x-1: two"}},

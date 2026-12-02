@@ -37,7 +37,8 @@ The order is always: validate (`plan`), dry-run (`apply`), ask, and only then
 
 1. **Write the plan file.** One JSON object: `project` (the same key as in
    `.jira.json`), `nodes`, and `relations`. Each node has `id`, `subject`
-   (starting with that same `id`), `description`, `type` (an issue type that
+   (starting with that same `id`; or, when the summaries have no code of their
+   own - say only an emoji up front - the `id` is the whole summary), `description`, `type` (an issue type that
    exists in the project, such as `Epic`, `Story` or `Task`), `parent`
    (`null`, another node's `id` in this file, or `"#PROJ-123"` for an issue
    that already exists - the `#` and the key are what tell it from a node
@@ -48,7 +49,8 @@ The order is always: validate (`plan`), dry-run (`apply`), ask, and only then
    each a node `id` or `#PROJ-123`. A node is matched to an issue by its `id`:
    an issue in the project whose summary's first word (up to any `:`) is that
    id, in any case (for example `ST-01 Login page` or `st-01: Login page` for
-   `ST-01`), is reported as already there and skipped;
+   `ST-01`), is reported as already there and skipped (an `id` that is the whole
+   summary matches the whole summary instead, in any case);
    more than one such issue is an error, never a pick. Validate the file first,
    read-only: `jira-backlog plan <file>`. Fix every problem it reports before
    moving on - nothing is created yet.

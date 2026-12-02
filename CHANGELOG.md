@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- A plan-file node's `id` may be the **whole subject** (Jira: the whole
+  summary), for backlogs whose subjects have no code of their own, e.g. only an
+  emoji up front. Before, the first word was the only possible id, so
+  `📗 Login` and `📗 Logout` both became `📗`, every node was "ambiguous" and
+  `apply --write` created nothing. The whole subject is matched with runs of
+  whitespace collapsed (Jira also ignores case); two issues with the same whole
+  subject are still reported as ambiguous.
+
 ## 0.5.1
 
 ### Changed

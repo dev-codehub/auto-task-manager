@@ -6,7 +6,7 @@ from typing import List, Optional
 
 from .client import RELATION_TYPES
 from .keys import missing_keys_problem, unknown_keys_problem
-from .plan import subject_key
+from .plan import is_node_id_of
 
 _NODE_KEYS = {"id", "subject", "description", "tracker", "priority", "parent",
              "target_version", "category", "estimated_hours", "assignee"}
@@ -105,8 +105,9 @@ def parse_backlog_file(text: str, source: str = "<plan file>") -> BacklogFile:
             continue
         seen_ids.add(nid)
         subject = row["subject"]
-        if not isinstance(subject, str) or subject_key(subject) != nid:
-            problems.append(f"{where}: 'subject' must start with the id '{nid}'")
+        if not isinstance(subject, str) or not is_node_id_of(nid, subject):
+            problems.append(f"{where}: 'subject' must start with the id '{nid}' (its first "
+                            f"word), or the id must be the whole subject")
         description = row["description"]
         if not isinstance(description, str):
             problems.append(f"{where}: 'description' must be a string")

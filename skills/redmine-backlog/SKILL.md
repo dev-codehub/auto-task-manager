@@ -29,7 +29,9 @@ anything written.
 ## Creating features, stories and tasks
 
 1. **Write the plan file.** One JSON object: `project`, `nodes` (each with
-   `id`, `subject` starting with that same `id`, `description`, `tracker`,
+   `id`, `subject` starting with that same `id` (or, when the subjects have no
+   code of their own - say only an emoji up front - the `id` is the whole
+   subject), `description`, `tracker`,
    `priority`, `parent` — `null`, another node's `id` in this file, or
    `"#1234"` for an issue that already exists), and `relations` (`type`
    one of `relates`/`duplicates`/`blocks`/`precedes`, `from`, `to`, both a

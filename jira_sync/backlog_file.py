@@ -58,6 +58,18 @@ def subject_key(subject: str) -> str:
     return token.split(":", 1)[0]
 
 
+def normalize_subject(subject: str) -> str:
+    """The whole summary with runs of whitespace collapsed to one space - a
+    node's id when its summary has no code of its own (e.g. only an emoji up
+    front, so the first word names many issues)."""
+    return " ".join(subject.split())
+
+
+def is_node_id_of(node_id: str, subject: str) -> bool:
+    """Whether `node_id` names this summary: its first word, or the whole summary."""
+    return node_id == subject_key(subject) or node_id == normalize_subject(subject)
+
+
 def is_issue_ref(value: str) -> bool:
     return bool(_ISSUE_REF.fullmatch(value))
 
@@ -138,8 +150,9 @@ def parse_backlog_file(text: str, source: str = "<plan file>") -> BacklogFile:
             continue
         seen_ids.add(nid)
         subject = row["subject"]
-        if not isinstance(subject, str) or subject_key(subject) != nid:
-            problems.append(f"{where}: 'subject' must start with the id '{nid}'")
+        if not isinstance(subject, str) or not is_node_id_of(nid, subject):
+            problems.append(f"{where}: 'subject' must start with the id '{nid}' (its first "
+                            f"word), or the id must be the whole subject")
         description = row["description"]
         if not isinstance(description, str):
             problems.append(f"{where}: 'description' must be a string")
