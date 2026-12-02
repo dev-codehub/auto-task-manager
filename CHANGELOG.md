@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 ### Added
 - Optional `assignee` in both trackers, on an update-file row (existing issue)
@@ -16,6 +16,16 @@
   unrecognised credentials on everything except `/myself`.
 
 ### Changed
+- Documentation for publishing to an organization library: the README now has
+  an Install section for Claude Code and for Codex (PATH, skill discovery in
+  `.agents/skills` or `~/.agents/skills`, and a table of what differs), a
+  Redmine section on a par with Jira's (configuration table, troubleshooting,
+  verification note), a Redmine/Jira side-by-side table and a Publishing
+  section. Added `SECURITY.md`, `CONTRIBUTING.md`,
+  `redmine.plan.example.json` and `redmine.update.example.json`, and
+  `tests/test_examples.py` so the example files cannot drift from the
+  loaders. `plugin.json` gains `homepage` and `keywords`.
+- The test Jira site's address was removed from `docs/superpowers/`.
 - `TESTING.md` rewritten for testers: a short path (prepare, try six things in
   order, what to send back) with the technical detail moved to the end, and the
   test run in its own project folder instead of inside the plugin folder.
@@ -52,9 +62,11 @@ Jira Cloud support, next to Redmine, in the same plugin.
 - Transition fields support text, number and single-option; other types must be
   set in Jira. Descriptions are verified only as present.
 - Verified against an in-memory fake and one Jira Cloud test site. The live run
-  corrected the direction of `blocks` links. Not yet seen live: transitions with
-  required fields, `fix-parents`, `update-descriptions`, `relates` and
-  `duplicates` links, priorities.
+  corrected the direction of `blocks` links. At the time of this release,
+  transitions with required fields, `fix-parents`, `update-descriptions`,
+  `relates` and `duplicates` links and priorities had not been seen live; the
+  README's "How far this has been verified" lists what has been confirmed
+  since, and what still has not.
 - A repository with both `.redmine.json` and `.jira.json` makes the skills stop
   and ask which tracker is meant.
 

@@ -1,0 +1,33 @@
+{
+  "project": "your-project-identifier",
+  "nodes": [
+    {
+      "id": "US-01",
+      "subject": "US-01 A user story",
+      "description": "As a user I can sign in.\n\nAcceptance: the sign-in form validates its fields.",
+      "tracker": "User Story",
+      "priority": "Normal",
+      "parent": null,
+      "estimated_hours": 3
+    },
+    {
+      "id": "US-01.1",
+      "subject": "US-01.1 A task under it",
+      "description": "Build the sign-in form.",
+      "tracker": "Task",
+      "priority": "Normal",
+      "parent": "US-01"
+    },
+    {
+      "id": "US-01.2",
+      "subject": "US-01.2 A second task",
+      "description": "Validate the sign-in form.",
+      "tracker": "Task",
+      "priority": "Normal",
+      "parent": "US-01"
+    }
+  ],
+  "relations": [
+    {"type": "blocks", "from": "US-01.1", "to": "US-01.2"}
+  ]
+}

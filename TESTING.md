@@ -1,8 +1,9 @@
-# Testar o auto-task-manager (versão alpha)
+# Testar o auto-task-manager (guia para testers, em português)
 
-Obrigado por testares! Este plugin liga o Claude Code (ou o Codex) ao Jira:
-no fim de uma sessão de trabalho atualiza as issues, e cria épicos, tarefas e
-subtarefas a partir de um plano.
+Obrigado por testares! Este plugin liga o Claude Code (ou o Codex) ao Jira (ou
+ao Redmine): no fim de uma sessão de trabalho atualiza as issues, e cria épicos,
+tarefas e subtarefas a partir de um plano. Este guia é para quem recebe o plugin
+em zip e o testa à mão; a documentação de utilização, em inglês, é o `README.md`.
 
 **Nunca escreve no Jira sem te mostrar primeiro o que vai fazer e sem tu
 dizeres que sim.** Mesmo assim, usa um **projeto Jira de teste**. Demora cerca
@@ -121,7 +122,7 @@ Se algo não bater certo, para e diz-me.
 
 ```bash
 export PATH="$PATH:$HOME/auto-task-manager/bin"
-jira-sync --version      # deve dizer 0.4.0
+jira-sync --version      # deve dizer 0.5.0
 ```
 
 E precisa das skills na pasta do projeto: copia ou faz um link de

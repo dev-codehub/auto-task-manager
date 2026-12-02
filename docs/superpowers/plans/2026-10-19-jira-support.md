@@ -21,7 +21,7 @@
 - `transition_fields`: text, number and single-option only; any other type blocks the row with "field not supported, set it in Jira".
 - The skills never read, print or ask for the credentials.
 - Version 0.4.0 in `plugin.json`, `marketplace.json` and `__version__`, applied in the final shared-files commit (Task 9). Edits to `README.md`, `AGENTS.md`, `plugin.json`, `marketplace.json` go only in that commit.
-- The test Jira site (`https://lj-test-jira.atlassian.net`, project `SCRUM`) is used only in Task 10, only when the requester says so.
+- The test Jira site (`https://<test-site>.atlassian.net`, project `SCRUM`) is used only in Task 10, only when the requester says so.
 
 ## Review Focus
 

@@ -26,25 +26,101 @@ the skills stop and ask which tracker you mean.
 Jira support is for **Jira Cloud** (`https://<site>.atlassian.net`) only; Jira
 Data Center and Server are not supported. Release notes: [CHANGELOG.md](CHANGELOG.md).
 
-## Setup
+**Where to start:** [Install](#install) (Claude Code or Codex), then
+[Redmine](#redmine) or [Jira](#jira) for credentials, the per-project config
+file and the commands. [Redmine and Jira side by side](#redmine-and-jira-side-by-side)
+compares them. First time on a real tracker: [TESTING.md](TESTING.md) (in
+Portuguese). Problems: the troubleshooting table of your tracker.
 
-Requires Python 3.9+ (standard library only, nothing to install). The plugin
-step below is shared; the credentials and per-repository file that follow it
-are the **Redmine** ones - the Jira equivalents are under [Jira](#jira).
+## Install
 
-**The plugin.**
+Setup has three parts, whichever tool you use: **(1)** install the plugin (this
+section), **(2)** give it your credentials, once per person, and **(3)** put a
+config file in each project. Parts 2 and 3 depend on the tracker:
+[Redmine](#redmine) or [Jira](#jira).
 
-```
-/plugin marketplace add dev-codehub/auto-task-manager
-/plugin install auto-task-manager@auto-task-manager
-```
+Requires **Python 3.9+** (standard library only, nothing to install). Run
+`python3 --version` to check. The commands are Python scripts with a `python3`
+shebang: developed and used on macOS, and the same on Linux. Native Windows is
+not tested (the scripts are not `.exe`/`.cmd`); use WSL there.
 
-Or load a local copy for testing with
-`claude --plugin-dir path/to/auto-task-manager`. While it is enabled, its
-`bin/` is on the Bash tool's PATH, so `redmine-sync`, `redmine-backlog`,
-`jira-sync` and `jira-backlog` run by name.
+### Claude Code
 
-**Credentials**, once per person. Either export `REDMINE_API_KEY`, or store the
+Pick one:
+
+- **Your organization's plugin library.** If your organization published the
+  plugin on claude.ai, install it from the library; its page shows the exact
+  steps for your organization. This is how most people get it. (Publishing it
+  is described in [Publishing to an organization](#publishing-to-an-organization).)
+- **The marketplace in this repository:**
+
+  ```
+  /plugin marketplace add dev-codehub/auto-task-manager
+  /plugin install auto-task-manager@auto-task-manager
+  ```
+
+- **A local copy**, for testing: `claude --plugin-dir path/to/auto-task-manager`.
+
+While the plugin is enabled, its `bin/` is on the Bash tool's PATH, so
+`redmine-sync`, `redmine-backlog`, `jira-sync` and `jira-backlog` run by name,
+and the four skills load by themselves. Nothing else to configure.
+
+### Codex (ChatGPT Codex CLI)
+
+Codex reads the same `SKILL.md` files through the open
+[Agent Skills](https://agentskills.io) format, but it does not add `bin/` to
+PATH and does not install plugins, so two things are done by hand, once.
+Get the plugin by cloning this repository or unzipping a release, then:
+
+1. **Put `bin/` on PATH** (add the line to your shell profile to keep it):
+
+   ```bash
+   export PATH="$PATH:/path/to/auto-task-manager/bin"
+   redmine-sync --version     # also: redmine-backlog, jira-sync, jira-backlog
+   ```
+
+2. **Make the skills visible to Codex.** Codex scans `.agents/skills` from the
+   folder you run it in up to the repository root, and `$HOME/.agents/skills`
+   for every project. Choose either:
+
+   ```bash
+   # for every project (without a .redmine.json / .jira.json the skills stop)
+   mkdir -p ~/.agents/skills
+   for s in redmine-session-close redmine-backlog jira-session-close jira-backlog; do
+     ln -s /path/to/auto-task-manager/skills/$s ~/.agents/skills/$s
+   done
+
+   # or for one project only
+   mkdir -p path/to/project/.agents
+   ln -s /path/to/auto-task-manager/.agents/skills path/to/project/.agents/skills
+   ```
+
+   Restart Codex if it was already open. Inside this repository's own folder
+   the skills are found with no step 2, because `.agents/skills` is here.
+
+[AGENTS.md](AGENTS.md) is the same instructions in the form Codex reads when
+it works on this repository itself.
+
+### What differs between the two tools
+
+| | Claude Code | Codex |
+|---|---|---|
+| The four skills | Loaded with the plugin | Linked into `.agents/skills` (step 2) |
+| CLIs on PATH | Automatic while the plugin is enabled | You add `bin/` to PATH (step 1) |
+| Install and update | `/plugin ...` or the organization library | Clone, or unzip a release, and update by hand |
+| Credentials and `.redmine.json` / `.jira.json` | Identical | Identical |
+| Dry run, your yes, read-back after every write | Identical | Identical |
+| Where to run it | The project folder you open Claude Code in | The project folder you run `codex` in |
+
+## Redmine
+
+The Redmine skills are `redmine-session-close` (CLI `redmine-sync`) and
+`redmine-backlog` (CLI `redmine-backlog`). Redmine credentials and the
+per-repository file follow; the Jira equivalents are under [Jira](#jira).
+
+### Redmine credentials
+
+Once per person. Either export `REDMINE_API_KEY`, or store the
 key (from *My account* → *API access key* in Redmine) alone in a file:
 
 ```bash
@@ -53,9 +129,17 @@ printf '%s\n' 'YOUR-KEY' > ~/.config/redmine-sync/credentials
 chmod 600 ~/.config/redmine-sync/credentials
 ```
 
-The CLI refuses to read that file if others can read it.
+The CLI refuses to read that file if others can read it. If `REDMINE_API_KEY`
+is set it is used; otherwise the file is. Skills never read this file or ask for
+its contents, and never print the key. The REST API must be enabled by your
+Redmine administrator (*Administration → Settings → API*), or the key is
+rejected.
 
-**Per repository**, commit a `.redmine.json` at its root:
+### `.redmine.json` (configuration)
+
+Per repository, commit one at its root (`redmine.example.json` is a
+copy-and-fill template: replace every value that starts with `PREENCHE:`, and
+delete the `required_fields_on_close` block unless your instance needs it):
 
 ```json
 {
@@ -74,6 +158,17 @@ The CLI refuses to read that file if others can read it.
 `markdown`, matching your instance. `issue_key` is `subject_prefix` (issues are
 named by the first word of their subject, e.g. `EX-01.2`) or `id_only`
 (`#1042` only). `#number` always works.
+
+| Key | Required | Default | Meaning |
+|---|---|---|---|
+| `url` | yes | - | Your Redmine root, e.g. `https://redmine.example.org`. A trailing slash is ignored. Plain `http` works but is warned about, because the API key then travels in cleartext. |
+| `project` | yes | - | The project identifier, the part after `/projects/` in its URL. |
+| `text_format` | no | `textile` | `textile` or `markdown`, matching the instance's *Text formatting* setting (*Administration → Settings → General*). Comments and descriptions are written in this syntax. |
+| `issue_key` | no | `subject_prefix` | How issues are named: `subject_prefix` (first word of the subject, `EX-01.2`) or `id_only` (`#1042`). |
+| `updates_dir` | no | `redmine/session-updates` | Where session-update files are written. |
+| `required_fields_on_close` | no | none | Custom fields the instance makes mandatory when an issue closes at 100% done. Described next. |
+
+Unknown keys are rejected, so a typo is caught rather than ignored.
 
 `required_fields_on_close` is optional - leave it out unless your instance makes
 a custom field mandatory when an issue closes at 100% done; without it nothing
@@ -106,7 +201,7 @@ Claude Code or Codex in, normally the one holding `.git`. One file per project.
   Credentials live outside the repository, once per person.
 - `--config path/to/file` makes a CLI use a specific file instead of searching.
 
-## Commands: redmine-sync (session close)
+### Commands: redmine-sync (session close)
 
 ```bash
 redmine-sync status EX-01.2 '#1042'            # read-only
@@ -133,6 +228,18 @@ with the accepted ones listed. When the fields are complete they are sent in the
 same request that closes the issue and checked on the read-back, like status and
 % Done.
 
+An update file looks like this (`redmine.update.example.json` is a starting
+point); `issue` and `note` are required, `status`, `done_ratio`,
+`custom_fields` and `assignee` optional and changed only when given. `status`
+is the status *name* as Redmine shows it, in your instance's language, and
+`done_ratio` is 0 to 100:
+
+```json
+{"session": "2026-01-15-onboarding-flow", "updates": [
+  {"issue": "EX-01.2", "note": "...", "done_ratio": 60, "status": "In Progress"}
+]}
+```
+
 A row may also set `assignee`: `{"issue": "EX-01.2", "note": "...", "assignee":
 "Maria Silva"}`. See [Assignee](#assignee-redmine-and-jira) below. It is sent
 in the request that carries the comment, and checked on the read-back. If
@@ -140,7 +247,7 @@ Redmine refuses it after the status already changed (for example because the
 member's role cannot be assigned issues), the error says what was applied and
 what was not, and asks you to remove `assignee` from that row and re-run.
 
-## Commands: redmine-backlog (create, relate, repair)
+### Commands: redmine-backlog (create, relate, repair)
 
 A plan file describes what should exist — features, stories, tasks and the
 relations between them:
@@ -175,6 +282,14 @@ relations between them:
 }
 ```
 
+Required on every node: `id`, `subject`, `description`, `tracker`, `priority`
+and `parent` (`null` for a top-level issue). Optional: `target_version`,
+`category`, `estimated_hours` and `assignee`. `tracker`, `priority`,
+`target_version` and `category` are names that must exist in the project; `plan`
+reports an unknown one before anything is created. A relation may carry an
+integer `delay` (days), meaningful for `precedes`. `redmine.plan.example.json`
+is a starting point.
+
 `id` is never sent to Redmine — there is no portable custom field for it. It
 is matched against issues by requiring `subject` to start with that same
 `id`; a plan re-applied later finds and skips what it already created. `parent`
@@ -199,6 +314,30 @@ redmine-backlog update-descriptions <file> --only=ID,ID --write   # apply
 A node may set `assignee` (a member's name, or `"me"`); it is applied when the
 issue is **created**, and ignored for a node whose issue already exists. See
 [Assignee](#assignee-redmine-and-jira) below.
+
+### Redmine troubleshooting
+
+| Message contains | What to do |
+|---|---|
+| `no .redmine.json found` | You are not inside the project folder: `cd` into it, or pass `--config`. Create the file as described above. |
+| `no API key` / `is readable by other users` | Set `REDMINE_API_KEY`, or create the credentials file and `chmod 600` it (see Redmine credentials). |
+| `the API key was rejected` | Wrong or revoked key, or the REST API is disabled on the instance (*Administration → Settings → API*). |
+| `project '...' does not exist or is not visible to you` | `project` must be the identifier from the project's URL, and your account must be a member. |
+| `your role is not allowed to do this` | Your role in the project cannot do that action (set a status, assign, edit descriptions). Ask a project manager, or drop that field from the file. |
+| `is plain http` (warning) | The key is sent in cleartext. Use `https` in `url` if the instance offers it. |
+| `tracker '...' does not exist` / `priority '...' does not exist` | Use one of the names the message lists. |
+| `custom field` errors naming a field | The instance requires it to close an issue: add it to `required_fields_on_close` and to the row's `custom_fields` (see above). |
+| `cannot reach ...` | Network or VPN: re-run the same command; finished issues are skipped. |
+
+### How far the Redmine side has been verified
+
+The Redmine CLIs are developed against an in-memory fake of the REST API
+(`tests/fake_redmine.py`) and every write is read back from the instance, so a
+field Redmine silently ignored is reported as a failure. Instances differ in
+workflows, roles, required custom fields and text format, so treat your first
+run on your own instance as supervised: start read-only (`redmine-sync status`,
+`redmine-backlog plan`) and check the result in the Redmine UI.
+[TESTING.md](TESTING.md) has a checklist.
 
 ## Jira
 
@@ -357,7 +496,7 @@ The plan file has the same shape as Redmine's, with Jira's vocabulary:
 
 `jira.plan.example.json` is a starting point for a plan file.
 
-### How far this has been verified
+### How far the Jira side has been verified
 
 Jira support was developed against an in-memory fake of the API
 (`tests/fake_jira.py`) and then run against one Jira Cloud test site (issue
@@ -389,7 +528,7 @@ bodies beyond the cases above. Treat your first run on your own site as
 supervised: start read-only and check the result in the Jira UI.
 [TESTING.md](TESTING.md) has a checklist.
 
-### Troubleshooting
+### Jira troubleshooting
 
 | Message contains | What to do |
 |---|---|
@@ -401,6 +540,31 @@ supervised: start read-only and check the result in the Jira UI.
 | `transition '...' requires '...'` / `field not supported, set it in Jira` | The transition needs a field: add it to `transition_fields` (the message lists the accepted options), or set it in Jira if its type is unsupported. |
 | `no field named ... on this site` / `several story points fields` | Set `story_points_field` in `.jira.json` to the field's `customfield_` id. |
 | `the issue may have been created` | A create ended in a network or server error: check Jira for the issue before re-running, and dry-run again first. |
+
+## Redmine and Jira side by side
+
+| | Redmine | Jira Cloud |
+|---|---|---|
+| Skills | `redmine-session-close`, `redmine-backlog` | `jira-session-close`, `jira-backlog` |
+| CLIs | `redmine-sync`, `redmine-backlog` | `jira-sync`, `jira-backlog` |
+| Config file | `.redmine.json` (`url`, `project`, ...) | `.jira.json` (`url`, `project`, ...) |
+| Credentials | API key: `REDMINE_API_KEY` or `~/.config/redmine-sync/credentials` | Email + API token: `JIRA_EMAIL` / `JIRA_API_TOKEN` or `~/.config/jira-sync/credentials` |
+| Instance | Any Redmine with the REST API enabled | Jira Cloud (`*.atlassian.net`) only |
+| Session close | comment, `% Done`, status | comment, status, story points |
+| Progress measure | `done_ratio` 0-100 | `story_points` (Jira has no `% Done`) |
+| Status change | status name | status name; the tool finds the transition and asks for `transition_fields` when one needs a field |
+| Issue kinds in a plan | `tracker` (Feature, User Story, Task...) | `type` (Epic, Story/Task, Sub-task...), exactly one hierarchy level below the parent |
+| Plan-node fields | `priority` (required), `target_version`, `category`, `estimated_hours`, `assignee` | `priority`, `story_points`, `assignee` (all optional) |
+| Relations | `relates`, `duplicates`, `blocks`, `precedes` (with `delay`) | `relates`, `duplicates`, `blocks` (no `precedes`) |
+| Text format | `textile` or `markdown` per `.redmine.json` | Markdown-like text converted to Atlassian Document Format |
+| Description read-back | Compared | Checked only for presence |
+| `fix-parents --write` when a fix fails | exits 0 | exits 1 |
+| Re-run marker | `_redmine-sync: <session>_` | `_jira-sync: <session>_` |
+| Required custom fields on close | `required_fields_on_close` | `transition_fields` |
+
+Everything else is shared: dry run first, `--write` only after your yes, every
+write read back, re-runs never duplicate, and a repository with both config
+files makes the skills stop and ask which tracker you mean.
 
 ## Assignee (Redmine and Jira)
 
@@ -442,6 +606,27 @@ ever edits a description as a side effect of something else — the session-clos
 ever post a comment, and the backlog CLIs only touch a description when asked
 for by name with `--only`.
 
+## Publishing to an organization
+
+For maintainers. On a Team or Enterprise plan an organization owner decides
+whether members may publish plugins and whether a submission is reviewed first;
+once approved, the plugin appears in the organization's plugin library on
+claude.ai, where an owner sets who can install it.
+
+1. Bump the version in `.claude-plugin/plugin.json`,
+   `.claude-plugin/marketplace.json` and `redmine_sync/__init__.py` (a test
+   keeps the three equal), and move the `Unreleased` notes in
+   [CHANGELOG.md](CHANGELOG.md) under the new version.
+2. Run the tests (see Development) and `claude plugin validate .`.
+3. Publish the plugin folder (the one holding `.claude-plugin/plugin.json`).
+   What is sent is every file `.gitignore` does not exclude; symbolic links stay
+   on your machine, so the `.agents/skills` links (used by Codex) are not part
+   of the upload.
+4. An update reaches the organization only when you publish again.
+
+Codex users do not get the plugin from the library; they clone the repository
+or unzip a release (see [Codex](#codex-chatgpt-codex-cli)).
+
 ## Development
 
 ```bash
@@ -449,4 +634,5 @@ python3 -m unittest discover -s tests -v
 ```
 
 Python 3.9+, standard library only. The tests run against in-memory fakes of
-Redmine (`tests/fake_redmine.py`) and Jira (`tests/fake_jira.py`).
+Redmine (`tests/fake_redmine.py`) and Jira (`tests/fake_jira.py`). See
+[CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).

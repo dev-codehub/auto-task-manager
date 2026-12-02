@@ -1,0 +1,11 @@
+{
+  "session": "2026-01-15-onboarding-flow",
+  "updates": [
+    {
+      "issue": "EX-01.2",
+      "note": "Onboarding form now validates the e-mail field.\n\nDone: validation and its tests (commit abc1234).\nLeft: error messages still need review.",
+      "done_ratio": 60,
+      "status": "In Progress"
+    }
+  ]
+}
