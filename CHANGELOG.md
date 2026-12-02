@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.2
 
 ### Added
 - A plan-file node's `id` may be the **whole subject** (Jira: the whole
