@@ -120,6 +120,24 @@ class ParseTests(unittest.TestCase):
         doc["nodes"][1]["subject"] = "ST-01: A story"
         self.assertEqual(parse(doc).nodes[1].subject, "ST-01: A story")
 
+    def test_id_may_be_the_whole_summary_when_it_has_no_code_of_its_own(self):
+        doc = minimal()
+        doc["nodes"] = [
+            {"id": "\U0001F4D7 Login do utilizador", "subject": "\U0001F4D7 Login do utilizador",
+             "description": "d", "type": "Story", "parent": None},
+            {"id": "\U0001F4D7 Logout", "subject": "\U0001F4D7  Logout", "description": "d",
+             "type": "Story", "parent": None},
+        ]
+        self.assertEqual([n.id for n in parse(doc).nodes],
+                         ["\U0001F4D7 Login do utilizador", "\U0001F4D7 Logout"])
+
+    def test_id_that_is_neither_the_first_word_nor_the_whole_summary_is_rejected(self):
+        doc = minimal()
+        doc["nodes"][1]["id"] = "\U0001F4D7 Login"
+        doc["nodes"][1]["subject"] = "\U0001F4D7 Login do utilizador"
+        doc["nodes"][1]["parent"] = None
+        self.assertIn("whole subject", self.problems(doc))
+
     def test_duplicate_id_rejected(self):
         doc = minimal()
         doc["nodes"].append(dict(doc["nodes"][0]))

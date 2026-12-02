@@ -294,7 +294,12 @@ is a starting point.
 
 `id` is never sent to Redmine — there is no portable custom field for it. It
 is matched against issues by requiring `subject` to start with that same
-`id`; a plan re-applied later finds and skips what it already created. `parent`
+`id`; a plan re-applied later finds and skips what it already created. When the
+subjects have no code of their own (for example only an emoji up front, so the
+first word names many issues), make the `id` the **whole subject**
+(`"id": "📗 Login do utilizador"`, `"subject": "📗 Login do utilizador"`):
+it is then matched against the whole subject, with runs of spaces collapsed.
+Two issues with the same whole subject are still reported as ambiguous. `parent`
 and a relation's `from`/`to` are either another node's `id` in the same file,
 or `"#1234"` for an issue that already exists. `type` is one of `relates`,
 `duplicates`, `blocks`, `precedes`.
@@ -474,7 +479,10 @@ The plan file has the same shape as Redmine's, with Jira's vocabulary:
 
 - A node's `id` is never sent to Jira; it is matched against existing issues by
   requiring the summary (`subject`) to start with it, so a plan re-applied later
-  skips what it already created. `priority`, `story_points` and `assignee` are
+  skips what it already created. When the summaries have no code of their own
+  (for example only an emoji up front, so the first word names many issues),
+  make the `id` the **whole summary**: it is then matched against the whole
+  summary, in any case and with runs of spaces collapsed. `priority`, `story_points` and `assignee` are
   optional - left out, the project's default priority applies, no points are
   set and nobody is assigned.
 - `type` is an issue type that exists in the project, and **type names differ

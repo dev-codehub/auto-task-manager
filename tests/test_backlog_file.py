@@ -45,6 +45,27 @@ class ParseTests(unittest.TestCase):
             parse_backlog_file(json.dumps(doc))
         self.assertIn("US-01", str(ctx.exception))
 
+    def test_id_may_be_the_whole_subject_when_it_has_no_code_of_its_own(self):
+        doc = minimal()
+        doc["nodes"] = [
+            {"id": "\U0001F4D7 Login do utilizador", "subject": "\U0001F4D7 Login do utilizador",
+             "description": "d", "tracker": "User Story", "priority": "Normal", "parent": None},
+            {"id": "\U0001F4D7 Logout", "subject": "\U0001F4D7  Logout", "description": "d",
+             "tracker": "User Story", "priority": "Normal",
+             "parent": "\U0001F4D7 Login do utilizador"},
+        ]
+        f = parse_backlog_file(json.dumps(doc))
+        self.assertEqual([n.id for n in f.nodes],
+                         ["\U0001F4D7 Login do utilizador", "\U0001F4D7 Logout"])
+
+    def test_id_that_is_neither_the_first_word_nor_the_whole_subject_is_rejected(self):
+        doc = minimal()
+        doc["nodes"][0]["id"] = "\U0001F4D7 Login"
+        doc["nodes"][0]["subject"] = "\U0001F4D7 Login do utilizador"
+        with self.assertRaises(BacklogFileError) as ctx:
+            parse_backlog_file(json.dumps(doc))
+        self.assertIn("whole subject", str(ctx.exception))
+
     def test_parent_referencing_unknown_id_rejected(self):
         doc = minimal()
         doc["nodes"][0]["parent"] = "NO-SUCH-NODE"

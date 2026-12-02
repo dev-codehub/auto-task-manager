@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from .backlog_file import BacklogFile, Node, Relation, subject_key
+from .backlog_file import BacklogFile, Node, Relation, normalize_subject, subject_key
 from .client import Client, NotFoundError
 from .plan import AssigneeResolver, ResolveError, find_story_points_field
 
@@ -56,20 +56,23 @@ def _key_order(key: str) -> Tuple[str, int]:
 
 
 def index_by_key(issues: List[dict]) -> Dict[str, List[str]]:
-    """Every issue's key, grouped by its casefolded summary prefix - a prefix
-    with more than one key is ambiguous and must never be resolved by picking
-    one silently."""
+    """Every issue's key, grouped by its casefolded summary prefix (first word)
+    and also by its whole casefolded summary (whitespace collapsed), so a node
+    can be named either way. A name with more than one key is ambiguous and
+    must never be resolved by picking one silently."""
     idx: Dict[str, List[str]] = {}
     for issue in issues:
         summary = (issue.get("fields") or {}).get("summary") or ""
-        idx.setdefault(subject_key(summary).casefold(), []).append(issue["key"])
+        names = {subject_key(summary).casefold(), normalize_subject(summary).casefold()}
+        for name in names:
+            idx.setdefault(name, []).append(issue["key"])
     return idx
 
 
 def resolve_key(index: Dict[str, List[str]], key: str) -> Tuple[Optional[str], Optional[str]]:
     """(issue key, None) on a clean match, (None, None) on no match,
     (None, error) when more than one issue shares this prefix."""
-    keys = index.get(key.casefold())
+    keys = index.get(normalize_subject(key).casefold())
     if not keys:
         return None, None
     if len(keys) > 1:

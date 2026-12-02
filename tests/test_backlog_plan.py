@@ -77,6 +77,51 @@ class BacklogPlanTests(unittest.TestCase):
         self.assertIn("105", msg)
         self.assertIn("106", msg)
 
+    def emoji_doc(self, *subjects):
+        return {"project": "demo", "relations": [], "nodes": [
+            {"id": s, "subject": s, "description": "d", "tracker": "User Story",
+             "priority": "Normal", "parent": None} for s in subjects]}
+
+    def test_whole_subject_id_matches_only_that_issue_not_every_issue_with_the_emoji(self):
+        self.fake.add_issue(105, "\U0001F4D7 Login do utilizador")
+        self.fake.add_issue(106, "\U0001F4D7 Logout")
+        self.fake.add_issue(107, "\U0001F4D7 Recuperar password")
+        d = self.emoji_doc("\U0001F4D7 Login do utilizador", "\U0001F4D7 Logout",
+                           "\U0001F4D7 Registo")
+        plan = build_backlog_plan(self.client, parse_backlog_file(json.dumps(d)))
+        self.assertTrue(plan.ok, plan.errors)
+        by_id = {p.node.id: p for p in plan.order}
+        self.assertEqual(by_id["\U0001F4D7 Login do utilizador"].issue_id, 105)
+        self.assertEqual(by_id["\U0001F4D7 Logout"].issue_id, 106)
+        self.assertFalse(by_id["\U0001F4D7 Registo"].exists)
+
+    def test_whole_subject_match_ignores_extra_spaces_in_the_existing_subject(self):
+        self.fake.add_issue(105, "\U0001F4D7  Login   do utilizador ")
+        d = self.emoji_doc("\U0001F4D7 Login do utilizador")
+        plan = build_backlog_plan(self.client, parse_backlog_file(json.dumps(d)))
+        self.assertTrue(plan.ok, plan.errors)
+        self.assertEqual(plan.order[0].issue_id, 105)
+
+    def test_two_issues_with_the_same_whole_subject_are_ambiguous(self):
+        self.fake.add_issue(105, "\U0001F4D7 Logout")
+        self.fake.add_issue(106, "\U0001F4D7 Logout")
+        d = self.emoji_doc("\U0001F4D7 Logout")
+        plan = build_backlog_plan(self.client, parse_backlog_file(json.dumps(d)))
+        self.assertFalse(plan.ok)
+        msg = " ".join(plan.errors)
+        self.assertIn("ambiguous", msg.lower())
+        self.assertIn("105", msg)
+        self.assertIn("106", msg)
+
+    def test_emoji_only_first_word_is_still_ambiguous_when_used_as_the_id(self):
+        self.fake.add_issue(105, "\U0001F4D7 Login")
+        self.fake.add_issue(106, "\U0001F4D7 Logout")
+        d = self.emoji_doc("\U0001F4D7")
+        d["nodes"][0]["subject"] = "\U0001F4D7 Registo"
+        plan = build_backlog_plan(self.client, parse_backlog_file(json.dumps(d)))
+        self.assertFalse(plan.ok)
+        self.assertIn("ambiguous", " ".join(plan.errors).lower())
+
     def test_tracker_not_enabled_for_the_project_is_rejected_even_if_it_exists_globally(self):
         # "Task" exists on the instance (demo_fake's global /trackers.json)
         # but is not one of the trackers enabled for the "demo" project.
